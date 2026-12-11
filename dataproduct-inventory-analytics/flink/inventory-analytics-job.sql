@@ -167,13 +167,13 @@ CREATE TABLE order_events_src_for_iceberg (
     WATERMARK FOR eventTimestamp AS eventTimestamp - INTERVAL '10' SECOND
 ) WITH (
     'connector' = 'kafka',
-    'topic' = 'dataproduct-order-events',
+    'topic' = '${ORDER_EVENTS_TOPIC}',
     'properties.bootstrap.servers' = '${KAFKA_BOOTSTRAP_URLS}',
     'properties.group.id' = 'inventory-analytics-flink-iceberg',
     'scan.startup.mode' = 'earliest-offset',
     'scan.watermark.idle-timeout' = '30s',
     'value.format' = 'avro-confluent',
-    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v6',
+    'value.avro-confluent.url' = '${ORDER_EVENTS_REGISTRY_URL}/apis/ccompat/v6',
     'value.avro-confluent.subject' = 'order-events-value'
 );
 
