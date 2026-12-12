@@ -385,3 +385,125 @@ FROM eighty_six AS e
 WHERE e.orderId IS NOT NULL AND e.item IS NOT NULL;
 
 END;
+
+-- =========================================================
+-- Iceberg (Lakekeeper REST Catalog) への書き込み。
+-- dataproduct-order-events トピック (上で書き込んだ正規化済みイベント) を
+-- 別 consumer group (order-events-flink-iceberg) で読み直し、
+-- iceberg/orders-events-tables.sql で Trino から事前に CREATE TABLE 済みの
+--   - order_events_history : 全イベントを append-only で保持
+--   - order_events_current : 注文単位の最新状態 (upsert)
+-- へ書き込む。両方を 1 つの STATEMENT SET にまとめて 1 ジョブ (ソース1本) にする。
+-- Iceberg シンクはチェックポイント完了時にのみコミットする (冒頭の SET
+-- 'execution.checkpointing.interval' が必須)。
+-- =========================================================
+
+CREATE CATALOG iceberg_catalog WITH (
+    'type' = 'iceberg',
+    'catalog-type' = 'rest',
+    'uri' = '${ICEBERG_REST_CATALOG_URL}',
+    'warehouse' = 'dataproducts'
+);
+
+-- このジョブは常に自サイトの Kafka / Apicurio (= asite) の
+-- dataproduct-order-events を読む (ここの sink が書いた先そのもの)。
+CREATE TABLE order_events_src_for_iceberg (
+    eventId         STRING,
+    orderId         STRING,
+    eventType       STRING,
+    eventTimestamp  TIMESTAMP(3),
+    orderSource     STRING,
+    location        STRING,
+    loyaltyMemberId STRING,
+    orderStatus     STRING,
+    lineItem        ROW<
+        itemId STRING,
+        item STRING,
+        name STRING,
+        price DECIMAL(10,2),
+        lineItemStatus STRING,
+        assemblyLine STRING,
+        madeBy STRING
+    >,
+    sourceDomain    STRING,
+    sourceTopic     STRING
+) WITH (
+    'connector' = 'kafka',
+    'topic' = 'dataproduct-order-events',
+    'properties.bootstrap.servers' = '${KAFKA_BOOTSTRAP_URLS}',
+    'properties.group.id' = 'order-events-flink-iceberg',
+    'scan.startup.mode' = 'earliest-offset',
+    'value.format' = 'avro-confluent',
+    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v6',
+    'value.avro-confluent.subject' = 'order-events-value'
+);
+
+-- order_events_current は Trino で作成した素の Iceberg テーブルで identifier field
+-- (主キー) を持たないため、カタログ経由の INSERT では upsert できない。
+-- PRIMARY KEY 付きの Flink テーブルとして明示的に開き、PK を equality field にして
+-- upsert する。テーブルが location でパーティションされているため、Iceberg の
+-- 制約 (パーティション列は equality field に含める) に合わせ PK は (order_id, location)。
+CREATE TABLE order_events_current_sink (
+    order_id          STRING,
+    order_status      STRING,
+    order_source      STRING,
+    location          STRING,
+    loyalty_member_id STRING,
+    placed_at         TIMESTAMP(6),
+    last_updated_at   TIMESTAMP(6),
+    assembly_line     STRING,
+    PRIMARY KEY (order_id, location) NOT ENFORCED
+) WITH (
+    'connector' = 'iceberg',
+    'catalog-name' = 'iceberg_catalog',
+    'catalog-type' = 'rest',
+    'uri' = '${ICEBERG_REST_CATALOG_URL}',
+    'warehouse' = 'dataproducts',
+    'catalog-database' = 'dataproducts',
+    'catalog-table' = 'order_events_current',
+    'upsert-enabled' = 'true'
+);
+
+SET 'pipeline.name' = 'order-events-to-iceberg';
+BEGIN STATEMENT SET;
+
+-- 全イベントの履歴 (append-only)。再デプロイで earliest から読み直すと
+-- 同じ event_id が重複して積まれるため、再デプロイ前に TRUNCATE すること。
+INSERT INTO iceberg_catalog.dataproducts.order_events_history
+SELECT
+    eventId                  AS event_id,
+    orderId                  AS order_id,
+    eventType                AS event_type,
+    eventTimestamp           AS event_timestamp,
+    orderSource              AS order_source,
+    location,
+    loyaltyMemberId          AS loyalty_member_id,
+    orderStatus              AS order_status,
+    lineItem.itemId          AS line_item_id,
+    lineItem.name            AS line_item_name,
+    lineItem.price           AS line_item_price,
+    lineItem.lineItemStatus  AS line_item_status,
+    lineItem.assemblyLine    AS assembly_line,
+    sourceDomain             AS source_domain,
+    sourceTopic              AS source_topic
+FROM order_events_src_for_iceberg;
+
+-- 注文単位の最新状態。ORDER_CANCELLED は location を持たないため、
+-- MAX (NULL を無視) で ORDER_PLACED/orders-up 側の location を拾う。
+-- order_status は「最後に観測した明細イベントの状態」(複数明細の注文では
+-- 1明細の FULFILLED で FULFILLED になる点に注意)。
+INSERT INTO order_events_current_sink
+SELECT
+    orderId                                                                  AS order_id,
+    LAST_VALUE(orderStatus)                                                  AS order_status,
+    MAX(orderSource)                                                         AS order_source,
+    MAX(location)                                                            AS location,
+    MAX(loyaltyMemberId)                                                     AS loyalty_member_id,
+    CAST(MIN(CASE WHEN eventType = 'ORDER_PLACED' THEN eventTimestamp END) AS TIMESTAMP(6)) AS placed_at,
+    CAST(MAX(eventTimestamp) AS TIMESTAMP(6))                                AS last_updated_at,
+    MAX(lineItem.assemblyLine)                                               AS assembly_line
+FROM order_events_src_for_iceberg
+WHERE orderId IS NOT NULL
+GROUP BY orderId;
+
+END;

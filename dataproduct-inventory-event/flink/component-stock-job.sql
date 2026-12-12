@@ -2,6 +2,11 @@
 -- inventory-out (RestockRequestedEvent / RestockCompletedEvent) を skuId 単位に正規化し、
 -- dataproduct-inventory-events トピックへ再公開する。
 
+-- Iceberg シンクはチェックポイント完了時にのみコミットする。セッションクラスタ側の
+-- execution.checkpointing.interval は SQL クライアント投入ジョブには効かないため、
+-- ジョブごとに明示する (inventory-analytics-job.sql と同じ)。
+SET 'execution.checkpointing.interval' = '10s';
+
 CREATE TABLE inventory_out (
     skuId      STRING,
     item       STRING,
@@ -155,3 +160,108 @@ SELECT
     quantity,
     event_time AS lastRestockedAt
 FROM component_stock_decrement;
+
+-- =========================================================
+-- Iceberg (Lakekeeper REST Catalog) への書き込み。
+-- iceberg/component-stock-tables.sql で Trino から事前に CREATE TABLE 済みの
+--   - component_stock_events  : 正規化済みイベントの append-only 履歴
+--   - component_stock_current : skuId ごとの最新補充ステータス (upsert)
+-- へ書き込む。上の Kafka 向けジョブとは別 consumer group (*-iceberg) で読み、
+-- 両 INSERT を 1 つの STATEMENT SET (1 ジョブ) にまとめる。
+-- =========================================================
+
+CREATE CATALOG iceberg_catalog WITH (
+    'type' = 'iceberg',
+    'catalog-type' = 'rest',
+    'uri' = '${ICEBERG_REST_CATALOG_URL}',
+    'warehouse' = 'dataproducts'
+);
+
+-- Kafka 側 component_stock_events と同じ eventId (UUID) を Iceberg にも残すため、
+-- inventory_out を再正規化せず、上で公開した dataproduct-inventory-events を読む。
+CREATE TABLE component_stock_events_src_for_iceberg (
+    eventId        STRING,
+    skuId          STRING,
+    item           STRING,
+    eventType      STRING,
+    eventTimestamp TIMESTAMP(3),
+    sourceTopic    STRING
+) WITH (
+    'connector' = 'kafka',
+    'topic' = 'dataproduct-inventory-events',
+    'properties.bootstrap.servers' = '${KAFKA_BOOTSTRAP_URLS}',
+    'properties.group.id' = 'component-stock-flink-iceberg-events',
+    'scan.startup.mode' = 'earliest-offset',
+    'value.format' = 'avro-confluent',
+    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v6',
+    'value.avro-confluent.subject' = 'component-stock-events-value'
+);
+
+CREATE TABLE inventory_out_for_iceberg (
+    skuId      STRING,
+    item       STRING,
+    eventType  STRING,
+    quantity   BIGINT,
+    event_time TIMESTAMP(3) METADATA FROM 'timestamp'
+) WITH (
+    'connector' = 'kafka',
+    'topic' = 'inventory-out',
+    'properties.bootstrap.servers' = '${KAFKA_BOOTSTRAP_URLS}',
+    'properties.group.id' = 'component-stock-flink-iceberg-current',
+    'scan.startup.mode' = 'earliest-offset',
+    'format' = 'json',
+    'json.ignore-parse-errors' = 'true'
+);
+
+-- component_stock_current は Trino で作成した素の Iceberg テーブルで identifier field
+-- を持たないため、PRIMARY KEY 付きの Flink テーブルとして開いて upsert する。
+CREATE TABLE component_stock_current_sink (
+    sku_id         STRING,
+    item           STRING,
+    latest_status  STRING,
+    last_event_at  TIMESTAMP(6),
+    PRIMARY KEY (sku_id) NOT ENFORCED
+) WITH (
+    'connector' = 'iceberg',
+    'catalog-name' = 'iceberg_catalog',
+    'catalog-type' = 'rest',
+    'uri' = '${ICEBERG_REST_CATALOG_URL}',
+    'warehouse' = 'dataproducts',
+    'catalog-database' = 'dataproducts',
+    'catalog-table' = 'component_stock_current',
+    'upsert-enabled' = 'true'
+);
+
+SET 'pipeline.name' = 'component-stock-to-iceberg';
+BEGIN STATEMENT SET;
+
+-- 履歴 (append-only)。再デプロイで earliest から読み直すと重複するため、
+-- 再デプロイ前に TRUNCATE すること。
+INSERT INTO iceberg_catalog.dataproducts.component_stock_events
+SELECT
+    eventId        AS event_id,
+    skuId          AS sku_id,
+    item,
+    eventType      AS event_type,
+    eventTimestamp AS event_timestamp,
+    sourceTopic    AS source_topic
+FROM component_stock_events_src_for_iceberg;
+
+-- skuId ごとの最新補充ステータス。Kafka 側 component_stock_current と同じ変換
+-- (パース失敗行は skuId が NULL になるため除外)。
+INSERT INTO component_stock_current_sink
+SELECT
+    skuId                                  AS sku_id,
+    LAST_VALUE(item)                       AS item,
+    LAST_VALUE(
+        CASE
+            WHEN eventType = 'RESTOCK_REQUESTED_EVENT' THEN 'RESTOCK_REQUESTED'
+            WHEN eventType = 'RESTOCK_COMPLETED_EVENT' THEN 'RESTOCK_COMPLETED'
+            ELSE eventType
+        END)                               AS latest_status,
+    CAST(MAX(event_time) AS TIMESTAMP(6))  AS last_event_at
+FROM inventory_out_for_iceberg
+WHERE skuId IS NOT NULL
+GROUP BY skuId;
+
+END;
