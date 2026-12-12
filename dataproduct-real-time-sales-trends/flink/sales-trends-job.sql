@@ -7,6 +7,12 @@
 -- shop-cluster が auto.create.topics.enable: false のため、ジョブ投入前に
 -- openshift/dataproducts/dataproduct-sales-trends-topic.yaml で明示的に作成しておく必要がある。
 
+-- Iceberg シンクはチェックポイント完了時にのみコミットする。セッションクラスタ側の
+-- execution.checkpointing.interval は SQL クライアント投入ジョブには効かないため、
+-- ジョブごとに明示する (orders-events-job.sql と同じ)。
+SET 'execution.checkpointing.interval' = '10s';
+SET 'execution.checkpointing.mode' = 'EXACTLY_ONCE';
+
 CREATE TABLE order_events_src (
     eventId         STRING,
     orderId         STRING,

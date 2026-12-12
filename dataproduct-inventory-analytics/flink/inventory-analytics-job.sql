@@ -2,6 +2,12 @@
 -- dataproduct-inventory-events (Drone Component Stock, 旧名 component_stock_events) と
 -- order_events (OrderEvents) を入力とする。ドメイン内部の Postgres には一切アクセスしない。
 
+-- Iceberg シンクはチェックポイント完了時にのみコミットする。セッションクラスタ側の
+-- execution.checkpointing.interval は SQL クライアント投入ジョブには効かないため、
+-- ジョブごとに明示する (orders-events-job.sql と同じ)。
+SET 'execution.checkpointing.interval' = '10s';
+SET 'execution.checkpointing.mode' = 'EXACTLY_ONCE';
+
 CREATE TABLE component_stock_events_src (
     eventId        STRING,
     skuId          STRING,

@@ -12,6 +12,12 @@
 -- 顧客の識別子は loyaltyMemberId が入力されないことが多い (Web の rewardsId は
 -- Optional) ため、customerName (注文者名) を実質的な統合キーとして使う。
 
+-- Iceberg シンクはチェックポイント完了時にのみコミットする。セッションクラスタ側の
+-- execution.checkpointing.interval は SQL クライアント投入ジョブには効かないため、
+-- ジョブごとに明示する (orders-events-job.sql と同じ)。
+SET 'execution.checkpointing.interval' = '10s';
+SET 'execution.checkpointing.mode' = 'EXACTLY_ONCE';
+
 CREATE TABLE order_events_src (
     orderId         STRING,
     eventType       STRING,
