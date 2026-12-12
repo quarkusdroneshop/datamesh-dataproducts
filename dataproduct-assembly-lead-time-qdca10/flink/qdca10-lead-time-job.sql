@@ -2,6 +2,12 @@
 -- order_events (OrderEvents) の LINE_ITEM_STATUS_CHANGED を itemId 単位に
 -- MATCH_RECOGNIZE で PLACED → FULFILLED のリードタイムを算出する。
 
+-- Iceberg シンクはチェックポイント完了時にのみコミットする。セッションクラスタ側の
+-- execution.checkpointing.interval は SQL クライアント投入ジョブには効かないため、
+-- ジョブごとに明示する (orders-events-job.sql と同じ)。
+SET 'execution.checkpointing.interval' = '10s';
+SET 'execution.checkpointing.mode' = 'EXACTLY_ONCE';
+
 CREATE TABLE order_events_src (
     eventId         STRING,
     orderId         STRING,
@@ -47,7 +53,14 @@ CREATE TABLE qdca10_lead_time (
     'value.avro-confluent.subject' = 'qdca10-lead-time-value'
 );
 
-INSERT INTO qdca10_lead_time
+-- =========================================================
+-- MATCH_RECOGNIZE の結果を 1 つのビューにまとめ、Kafka (公開トピック) と
+-- Iceberg (Lakekeeper REST Catalog) の両方へ書き込む。
+-- 同じ計算を 2 回走らせないよう STATEMENT SET で 1 ジョブにする。
+-- Iceberg テーブルは iceberg/*.sql で事前に作成済み (列順は DDL と一致させる)。
+-- Iceberg シンクはチェックポイント (execution.checkpointing.interval) ごとにコミットされる。
+-- =========================================================
+CREATE TEMPORARY VIEW qdca10_lead_time_matched AS
 SELECT
     itemId,
     orderId,
@@ -91,3 +104,21 @@ FROM (
             I AS I.eventType = 'LINE_ITEM_STATUS_CHANGED' AND I.orderStatus = 'IN_PROGRESS' AND I.liAssemblyLine = 'QDCA10',
             F AS F.eventType = 'LINE_ITEM_STATUS_CHANGED' AND F.orderStatus = 'FULFILLED' AND F.liAssemblyLine = 'QDCA10'
     );
+
+CREATE CATALOG iceberg_catalog WITH (
+    'type' = 'iceberg',
+    'catalog-type' = 'rest',
+    'uri' = '${ICEBERG_REST_CATALOG_URL}',
+    'warehouse' = 'dataproducts'
+);
+
+EXECUTE STATEMENT SET
+BEGIN
+INSERT INTO qdca10_lead_time
+SELECT itemId, orderId, item, placedAt, fulfilledAt, leadTimeSeconds, assemblyLine
+FROM qdca10_lead_time_matched;
+
+INSERT INTO iceberg_catalog.dataproducts.qdca10_lead_time
+SELECT itemId, orderId, item, placedAt, fulfilledAt, leadTimeSeconds, assemblyLine
+FROM qdca10_lead_time_matched;
+END;
