@@ -56,8 +56,7 @@ spec:
             description: 検査の結果の、最後の 1 行
         steps:
           - name: check
-            # 内部レジストリのミラー (外部の署名サーバーの障害を避ける)。作り方: pipeline/README.md
-            image: image-registry.openshift-image-registry.svc:5000/quarkusdroneshop-cicd/python-311:latest
+            image: registry.access.redhat.com/ubi9/python-311:latest
             workingDir: $(workspaces.source.path)
             env:
               - name: STRICT
