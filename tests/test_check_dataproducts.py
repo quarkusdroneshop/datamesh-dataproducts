@@ -223,6 +223,18 @@ class TestEvolution(Base):
         self._git("add", ".")
         self._git("commit", "-q", "-m", "base")
 
+    def test_unknown_base_is_reported_not_silent(self):
+        """比べる版が無いとき、黙って『変更なし』にしない (警告を出す)"""
+        _, w, out = self.t.run(base="no-such-ref")
+        self.assertGreater(w, 0, out)
+        self.assertIn("比較元の版", out)
+
+    def test_git_env_trusts_the_directory_without_writing_config(self):
+        env = C.git_env()
+        n = int(env["GIT_CONFIG_COUNT"])
+        self.assertEqual(env[f"GIT_CONFIG_KEY_{n - 1}"], "safe.directory")
+        self.assertEqual(env[f"GIT_CONFIG_VALUE_{n - 1}"], "*")
+
     def test_required_field_added(self):
         def m(t):
             t.edit_json("dataproduct-customer-360/schema/customer-360.avsc",

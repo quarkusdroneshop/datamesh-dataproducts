@@ -43,7 +43,7 @@ def norm_topic(topic):
 
 def _git(root, *args):
     try:
-        r = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, timeout=60)
+        r = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, timeout=60, env=C.git_env())
     except Exception as e:  # noqa: BLE001
         raise GateError(f"git を実行できません: {e}")
     if r.returncode != 0:

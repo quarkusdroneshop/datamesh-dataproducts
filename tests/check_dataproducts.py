@@ -677,14 +677,35 @@ def check_copies(root, repo_root, avros):
     return n
 
 
+def git_env():
+    """git を実行する環境。Pipeline では、clone した Task と、検査の Task で、ユーザーが違い、
+    git が "dubious ownership" で拒否する。読み取りだけなので、このディレクトリを信頼する (設定ファイルは、書かない)"""
+    env = dict(os.environ)
+    n = int(env.get("GIT_CONFIG_COUNT", "0") or 0)
+    env["GIT_CONFIG_COUNT"] = str(n + 1)
+    env[f"GIT_CONFIG_KEY_{n}"] = "safe.directory"
+    env[f"GIT_CONFIG_VALUE_{n}"] = "*"
+    return env
+
+
 def check_evolution(root, avros, base):
     """K. git の base と比べた、Avro の後方互換。base が None のときは、何もしない"""
     if not base:
         return 0
+    try:
+        ok = subprocess.run(["git", "-C", str(root), "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}"],
+                            capture_output=True, text=True, timeout=30, env=git_env())
+    except Exception:  # noqa: BLE001
+        warn("git", "git を実行できないため、スキーマ進化の検査を省略しました")
+        return 0
+    if ok.returncode != 0:
+        # 比べる版が無いのに、黙って「変更なし」にしない (浅い clone で、よく起きる)
+        warn("git", f"比較元の版 '{base}' が、見つかりません。スキーマ進化の検査を省略しました (浅い clone なら、GIT_DEPTH を増やす): {ok.stderr.strip()[:120]}")
+        return 0
     n = 0
     for rel_, new in avros.items():
         try:
-            old_text = subprocess.run(["git", "-C", str(root), "show", f"{base}:./{rel_}"], capture_output=True, text=True, timeout=30)
+            old_text = subprocess.run(["git", "-C", str(root), "show", f"{base}:./{rel_}"], capture_output=True, text=True, timeout=30, env=git_env())
         except Exception:  # noqa: BLE001
             warn("git", "git を実行できないため、スキーマ進化の検査を省略しました")
             return n
@@ -919,7 +940,7 @@ def run(root, repo_root=None, base=None, strict=False, out=print, html_dir=None,
         import dp_report
         rev = None
         try:
-            rev = subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=10).stdout.strip() or None
+            rev = subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=10, env=git_env()).stdout.strip() or None
         except Exception:  # noqa: BLE001
             pass
         path = dp_report.write_html(html_dir, records=list(records), categories=CATEGORIES, checked=dict(CHECKED), root=root,

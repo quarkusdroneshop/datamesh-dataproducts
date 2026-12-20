@@ -1,0 +1,21 @@
+# リリース用スクリプトの ConfigMap (dp-release-scripts)。サイト (クラスタ) ごとに 1 つ。
+# スクリプトを置くだけで、データには触れないので、自動 Sync にする (プロダクトの Application は、手動 Sync)。
+# プロダクトの Job が、この ConfigMap を読むので、プロダクトの Application を Sync する前に、Synced にしておく。
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: dp-common
+  namespace: openshift-gitops
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/nmushino/datamesh-dataproducts.git
+    targetRevision: main
+    path: release/base
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: quarkusdroneshop-demo
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
