@@ -1,0 +1,126 @@
+# リリース可否の判定 (release-gate.json) を、ArgoCD の Application に反映する Task。
+# アプリの argocd-release と同じ型: 自動 Sync してよいものだけ Sync し、人の判断が要るものは、OutOfSync のまま止める。
+# 適用: oc apply -k pipeline/   (各サイトの quarkusdroneshop-cicd)。ArgoCD への権限は、argocd-release と同じ Role (quality-gate-release)。
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: dataproducts-release
+  namespace: quarkusdroneshop-cicd
+spec:
+  description: >
+    check_dataproducts.py --release-gate が書いた、target/test-report/release-auto-sync と release-hold を読む。
+    auto のプロダクトの Application は、検査した版 (REVISION) に固定して、Sync する (人の承認は、不要)。
+    manual のものは、同じ版に固定して、OutOfSync のまま止める (人が差分と影響を見て、Sync する)。
+    blocked のものは、版も変えず、注釈だけを付ける (壊れた版を、Sync の候補に、見せない)。
+  params:
+    - name: REVISION
+      description: 検査した git のコミット (git-clone の result commit)。Application を、この版に固定する
+      type: string
+    - name: ARGOCD_NAMESPACE
+      type: string
+      default: "openshift-gitops"
+    - name: SYNC_TIMEOUT
+      description: Application 1 つあたりの、Sync の完了を待つ秒数 (Flink ジョブの入れ替えを含む)
+      type: string
+      default: "900"
+    - name: DRY_RUN
+      description: true なら、何も変更せず、やることを表示するだけ
+      type: string
+      default: "false"
+  workspaces:
+    - name: source
+  results:
+    - name: decision
+      description: "auto-synced=<数> held=<数> skipped=<数> / none (リリース可否が無い)"
+    - name: argocd-url
+      description: ArgoCD の画面の URL (Route が読めないときは、空)
+  steps:
+    - name: release
+      image: quay.io/openshift/origin-cli:latest
+      workingDir: $(workspaces.source.path)
+      env:
+        - { name: REVISION, value: $(params.REVISION) }
+        - { name: ARGOCD_NS, value: $(params.ARGOCD_NAMESPACE) }
+        - { name: SYNC_TIMEOUT, value: $(params.SYNC_TIMEOUT) }
+        - { name: DRY_RUN, value: $(params.DRY_RUN) }
+      script: |
+        #!/bin/bash
+        set -u
+        D=target/test-report
+        RESULT="$(results.decision.path)"
+        URL_RESULT="$(results.argocd-url.path)"
+        : > "$URL_RESULT"
+        if [ ! -f "$D/release-gate.json" ]; then
+          echo "SKIP: $D/release-gate.json が、ありません (BASE を渡さなかった、または、判定に失敗した)。何も Sync しません。"
+          echo -n "none" > "$RESULT"
+          exit 0
+        fi
+        cat "$D/release-gate.json" | head -c 4000; echo
+        ARGOCD_HOST=$(oc get route openshift-gitops-server -n "$ARGOCD_NS" -o jsonpath='{.spec.host}' 2>/dev/null)
+        [ -n "$ARGOCD_HOST" ] && echo -n "https://${ARGOCD_HOST}/applications" > "$URL_RESULT"
+        url() { [ -n "$ARGOCD_HOST" ] && echo "https://${ARGOCD_HOST}/applications/${ARGOCD_NS}/$1" || echo "(Route が読めません。ArgoCD の画面で、$1 を探してください)"; }
+        exists() { oc get application "$1" -n "$ARGOCD_NS" >/dev/null 2>&1; }
+        run() { if [ "$DRY_RUN" = "true" ]; then echo "  [DRY_RUN] $*"; else "$@"; fi; }
+
+        SYNCED=0; HELD=0; SKIPPED=0
+
+        # ── 人の判断が要るもの (manual) と、止めるもの (blocked): Sync しない ──
+        if [ -s "$D/release-hold" ]; then
+          while IFS=$'\t' read -r APP LEVEL REASON; do
+            [ -z "$APP" ] && continue
+            if ! exists "$APP"; then echo "SKIP: Application '$APP' が、ありません"; SKIPPED=$((SKIPPED+1)); continue; fi
+            if [ "$LEVEL" = "manual" ]; then
+              # 同じ版に固定する: 人が Sync したとき、検査した内容が、反映される
+              run oc patch application "$APP" -n "$ARGOCD_NS" --type=merge -p "{\"metadata\":{\"annotations\":{\"quarkusdroneshop.io/quality-gate\":\"manual\",\"quarkusdroneshop.io/reason\":\"${REASON}\"}},\"spec\":{\"source\":{\"targetRevision\":\"${REVISION}\"}}}" || { echo "ERROR: $APP の更新に失敗"; exit 1; }
+            else
+              run oc patch application "$APP" -n "$ARGOCD_NS" --type=merge -p "{\"metadata\":{\"annotations\":{\"quarkusdroneshop.io/quality-gate\":\"blocked\",\"quarkusdroneshop.io/reason\":\"${REASON}\"}}}" || { echo "ERROR: $APP の更新に失敗"; exit 1; }
+            fi
+            HELD=$((HELD+1))
+            echo "================================================================"
+            echo " 自動では、リリースしません ($LEVEL): $APP"
+            echo " 理由: $REASON"
+            [ "$LEVEL" = "manual" ] && echo " 差分と影響を見て、よければ、ArgoCD の画面で Sync してください: $(url "$APP")"
+            [ "$LEVEL" = "blocked" ] && echo " 検査のエラーを直してください (Sync の候補に、していません)"
+            echo "================================================================"
+          done < "$D/release-hold"
+        fi
+
+        # ── 自動で Sync してよいもの (auto): 1 つずつ、順に。失敗したら、そこで止める ──
+        if [ -s "$D/release-auto-sync" ]; then
+          while read -r APP; do
+            [ -z "$APP" ] && continue
+            if ! exists "$APP"; then echo "SKIP: Application '$APP' が、ありません"; SKIPPED=$((SKIPPED+1)); continue; fi
+            echo "--- 自動 Sync: $APP (版 ${REVISION:0:10})"
+            run oc patch application "$APP" -n "$ARGOCD_NS" --type=merge -p "{\"metadata\":{\"annotations\":{\"quarkusdroneshop.io/quality-gate\":\"passed\",\"quarkusdroneshop.io/reason\":\"\"}},\"spec\":{\"source\":{\"targetRevision\":\"${REVISION}\"}}}" || { echo "ERROR: $APP の更新に失敗"; exit 1; }
+            if [ "$DRY_RUN" = "true" ]; then SYNCED=$((SYNCED+1)); continue; fi
+            # 直前の Sync が、まだ動いているときは、取り消してから、始める
+            oc patch application "$APP" -n "$ARGOCD_NS" --type=merge -p '{"operation":null}' >/dev/null 2>&1 || true
+            oc patch application "$APP" -n "$ARGOCD_NS" --type=merge -p "{\"operation\":{\"initiatedBy\":{\"username\":\"tekton-quality-gate\"},\"sync\":{\"revision\":\"${REVISION}\",\"syncOptions\":[\"PruneLast=true\"]}}}" || { echo "ERROR: $APP の Sync を開始できません"; exit 1; }
+            END=$(( $(date +%s) + SYNC_TIMEOUT ))
+            DONE=""
+            while [ "$(date +%s)" -lt "$END" ]; do
+              PHASE=$(oc get application "$APP" -n "$ARGOCD_NS" -o jsonpath='{.status.operationState.phase}' 2>/dev/null)
+              SYNC=$(oc get application "$APP" -n "$ARGOCD_NS" -o jsonpath='{.status.sync.status}' 2>/dev/null)
+              HEALTH=$(oc get application "$APP" -n "$ARGOCD_NS" -o jsonpath='{.status.health.status}' 2>/dev/null)
+              echo "  operation=$PHASE sync=$SYNC health=$HEALTH"
+              case "$PHASE" in
+                Succeeded) if [ "$SYNC" = "Synced" ] && [ "$HEALTH" = "Healthy" ]; then DONE=yes; break; fi ;;
+                Failed|Error)
+                  echo "ERROR: $APP の Sync に失敗しました: $(oc get application "$APP" -n "$ARGOCD_NS" -o jsonpath='{.status.operationState.message}')"
+                  echo "  ArgoCD: $(url "$APP")"
+                  echo -n "failed: synced=$SYNCED held=$HELD" > "$RESULT"
+                  exit 1 ;;
+              esac
+              sleep 10
+            done
+            if [ -z "$DONE" ]; then
+              echo "ERROR: $APP の Sync が、${SYNC_TIMEOUT} 秒で完了しません。ArgoCD: $(url "$APP")"
+              echo -n "timeout: synced=$SYNCED held=$HELD" > "$RESULT"
+              exit 1
+            fi
+            echo "完了: $APP  ArgoCD: $(url "$APP")"
+            SYNCED=$((SYNCED+1))
+          done < "$D/release-auto-sync"
+        fi
+        echo -n "auto-synced=${SYNCED} held=${HELD} skipped=${SKIPPED}" > "$RESULT"
+        echo "結果: auto-synced=${SYNCED} held=${HELD} skipped=${SKIPPED}"

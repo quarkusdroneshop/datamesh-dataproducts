@@ -10,7 +10,7 @@ python3 tests/check_dataproducts.py --base origin/main --release-gate target/tes
 python3 -m unittest discover -s tests          # 検査自体のテスト (欠陥を入れて、検出できることを確かめる)
 ```
 
-ファイルの構成: `check_dataproducts.py` (検査の本体) / `dp_types.py` (型の解析と比較・Avro の互換性) / `dp_gate.py` (リリース可否の判定) / `dp_report.py` (HTML のレポート) / `test_*.py` (検査自体のテスト)
+ファイルの構成: `check_dataproducts.py` (検査の本体) / `dp_types.py` (型の解析と比較・Avro の互換性) / `dp_gate.py` (リリース可否の判定) / `dp_report.py` (HTML のレポート) / `test_*.py` (検査自体のテスト。`test_release_task.py` は、偽の `oc` で、Task `dataproducts-release` を動かす)
 
 ## 検査の内容
 

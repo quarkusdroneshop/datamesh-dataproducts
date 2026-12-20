@@ -951,6 +951,7 @@ def main():
             gate = {"base": a.base, "decision": "blocked", "release_ok": False, "error": str(e), "products": {}, "auto_sync": [], "hold": [], "changed_files": 0, "checker": {}}
         dp_gate.write_json(Path(a.release_gate) / "release-gate.json", gate)
         (Path(a.release_gate) / "release-decision").write_text(gate["decision"], encoding="utf-8")
+        dp_gate.write_text_outputs(a.release_gate, gate)
         print(f"リリース可否: {gate['decision']} (自動 Sync {len(gate['auto_sync'])} / 人が判断 {len(gate['hold'])})")
         for p, v in gate["products"].items():
             if v["level"] != "unchanged":

@@ -31,6 +31,14 @@ spec:
       type: string
       default: "1"
       description: "git clone の深さ。BASE で履歴の版と比べるときは、その版に届く深さにする (例: 50)"
+    - name: AUTO_RELEASE
+      type: string
+      default: "false"
+      description: "true なら、リリース可否の判定 (BASE が必要) を、ArgoCD の Application に反映する。auto は Sync し、manual / blocked は、OutOfSync のまま止める。既定は false (判定するだけ)"
+    - name: RELEASE_DRY_RUN
+      type: string
+      default: "false"
+      description: "true なら、AUTO_RELEASE でも、何も変更せず、やることを表示するだけ"
   results:
     - name: check-summary
       description: 検査の結果の、最後の 1 行
@@ -38,6 +46,9 @@ spec:
     - name: release-decision
       description: "リリース可否: unchanged | auto (他に影響しない。自動 Sync してよい) | manual (人が差分を見て Sync) | blocked (止める)。BASE が空のときは none"
       value: $(tasks.check-dataproducts.results.release-decision)
+    - name: release-summary
+      description: "ArgoCD への反映の結果 (auto-synced=<数> held=<数> skipped=<数>)。AUTO_RELEASE が false のときは、空"
+      value: $(tasks.release-dataproducts.results.decision)
     - name: report-url
       description: テスト結果レポート (HTML) の URL
       value: $(finally.publish-test-report.results.report-url)
@@ -103,6 +114,19 @@ spec:
               grep '^リリース可否' /tmp/check.log || true
               if [ "$st" -ne 0 ]; then echo "検査自体のテストが、失敗しました (検査を信用できません)"; exit 1; fi
               exit "$rc"
+
+    # 判定を ArgoCD に反映する。検査が失敗したとき (エラーがあるとき) は、動かない (止まる側に倒れる)
+    - name: release-dataproducts
+      runAfter: [check-dataproducts]
+      when:
+        - {input: "$(params.AUTO_RELEASE)", operator: in, values: ["true"]}
+        - {input: "$(params.BASE)", operator: notin, values: [""]}
+      taskRef: {kind: Task, name: dataproducts-release}
+      params:
+        - {name: REVISION, value: $(tasks.fetch-repository.results.commit)}
+        - {name: DRY_RUN, value: $(params.RELEASE_DRY_RUN)}
+      workspaces:
+        - {name: source, workspace: shared-workspace}
 
   finally:
     # 検査が失敗しても、レポートは公開する (失敗したときこそ、見たいので)

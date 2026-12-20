@@ -354,10 +354,11 @@ def evaluate(root, repo_root, base, strict=True):
             changes = [_change("breaking", "product", p, "プロダクトが削除された")]
         files_p = by_file.get(p, {"deploy": [], "job": [], "interface": []})
         if files_p["deploy"]:
-            changes.append(_change("notice", "deploy", ", ".join(sorted(files_p["deploy"]))[:200],
-                                   "配備の定義 (Job・スクリプト・サイトの値・KafkaTopic) が変わった。人が見る"))
+            fs = sorted(files_p["deploy"])
+            changes.append(_change("notice", "deploy", "配備の定義",
+                                   f"Job・スクリプト・サイトの値・KafkaTopic が変わった ({len(fs)} ファイル: {', '.join(Path(x).name for x in fs[:3])}{' ほか' if len(fs) > 3 else ''})。人が見る"))
         if files_p["job"] and not any(c["kind"] != "deploy" and c["severity"] in ("breaking", "notice") for c in changes):
-            changes.append(_change("internal", "job", ", ".join(sorted(files_p["job"]))[:200], "Flink ジョブの中身が変わった (書くトピックと、スキーマは同じ)"))
+            changes.append(_change("internal", "job", "Flink ジョブ", f"中身が変わった ({', '.join(Path(x).name for x in sorted(files_p['job'])[:3])})。書くトピックと、スキーマは同じ"))
         touched = bool(changes) or any(files_p.values()) or (exists != existed)
         perr = [r for r in errors if product_of(r[2]) == p or product_of(r[2]) is None]
         if not touched:
@@ -381,6 +382,26 @@ def evaluate(root, repo_root, base, strict=True):
     result["auto_sync"] = sorted(a for v in result["products"].values() if v["level"] == "auto" for a in v["applications"])
     result["hold"] = sorted(a for v in result["products"].values() if v["level"] in ("manual", "blocked") for a in v["applications"])
     return result
+
+
+def _clean(text, limit=200):
+    """注釈に入れる文字列: 引用符・バックスラッシュ・制御文字を取り除く (Task が、JSON に埋めるため)"""
+    return re.sub(r'["\\\x00-\x1f]', " ", str(text))[:limit].strip()
+
+
+def write_text_outputs(outdir, result):
+    """Task (dataproducts-release) が、JSON を読まずに済むよう、平文で書く。
+      release-auto-sync   自動で Sync してよい Application (1 行に 1 つ)
+      release-hold        人の判断・止める Application: <名前>\t<manual|blocked>\t<理由>"""
+    outdir = Path(outdir)
+    outdir.mkdir(parents=True, exist_ok=True)
+    (outdir / "release-auto-sync").write_text("".join(f"{a}\n" for a in result.get("auto_sync", [])), encoding="utf-8")
+    lines = []
+    for v in result.get("products", {}).values():
+        if v["level"] in ("manual", "blocked"):
+            reason = _clean("; ".join(v["reasons"][:3]) or v["level"])
+            lines += [f"{a}\t{v['level']}\t{reason}\n" for a in v["applications"]]
+    (outdir / "release-hold").write_text("".join(lines), encoding="utf-8")
 
 
 def write_json(path, result):

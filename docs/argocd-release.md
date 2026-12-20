@@ -82,9 +82,26 @@ git の版 (`--base`) と今の内容を比べ、**プロダクトごと**に、
 - Avro の型の比較は、名前つきの型の参照を解決した構造で行う。`doc`・`aliases` の変更は、無視する。
 - 利用者 (アプリ・BI) の一覧は、`APP_TOPICS_CONSUMED` の手書きの一覧に頼る。
 
+## 判定を ArgoCD に反映する (Task `dataproducts-release`)
+
+Pipeline のパラメーター `AUTO_RELEASE=true` (と `BASE`) のとき、検査の後で、Task `dataproducts-release` が動く (既定は false: 判定するだけで、何も変えない)。
+`RELEASE_DRY_RUN=true` なら、やることを表示するだけ。
+
+| 判定 | Task がすること |
+|---|---|
+| `auto` | Application を、**検査した版 (コミット)** に固定して、Sync し、`Synced` と `Healthy` を待つ (プロダクト 1 つずつ。失敗したら、そこで止める) |
+| `manual` | 同じ版に固定し、注釈 (`quarkusdroneshop.io/quality-gate=manual`、理由) を付けて、**OutOfSync のまま**止める。人が、差分と影響を見て、ArgoCD の画面から Sync する |
+| `blocked` | 版は変えず、注釈だけ付ける (壊れた版を、Sync の候補に、見せない) |
+
+- 検査にエラーがあると、検査の Task が失敗し、この Task は動かない (止まる側に倒れる)。
+- Task は、`release-gate.json` を読まず、`release-auto-sync` と `release-hold` (平文) を読む。理由の文字は、JSON に埋める前に、引用符などを取り除く。
+- ArgoCD への権限は、アプリの `argocd-release` と同じ Role (`quality-gate-release`、`openshift-gitops` の Application の get / list / patch)。
+- Pipeline の result: `release-decision` (判定) と、`release-summary` (`auto-synced=<数> held=<数> skipped=<数>`)。
+- Application が無いプロダクトは、飛ばす (`skipped`)。
+
 ## 今は、やっていないこと (後続の手順)
 
-1. **判定にもとづく Sync**: `release-gate.json` の `auto_sync` を、Application に反映する Task (アプリの `argocd-release` と同じ型)。
+1. **クラスタでの確認**: Task と Pipeline の適用、`RELEASE_DRY_RUN=true` での実行。`AUTO_RELEASE` が false のとき、Task が飛ばされて、Pipeline の result `release-summary` が空になる動きは、実機で未確認。
 2. **Iceberg の DDL と Trino のビュー**: 今は手動。Trino が OAuth2 (Keycloak) なので、投入専用のサービスアカウント (`dataproducts-deployer`) と、`trino-access-control-rules.json` の権限が要る。
 3. **Application の作成と、RBAC** (`openshift-gitops`)。`dp-common` の Application。
 4. **B・C サイトのプロダクト**。B/C から order-events を読むには、`ORDER_EVENTS_REGISTRY_URL` (asite の Registry URL。サイトごとに変わる) を、overlay に足す。
