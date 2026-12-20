@@ -45,6 +45,16 @@ Pipeline では、パラメーター `BASE` と `GIT_DEPTH` で渡します (浅
 検査を直したら、このテストを通してください。新しい検査を足したら、対応する欠陥のテストも足します。
 複製 (`datamesh-console` など) や `git` が無い環境では、該当のテストは、飛ばされます。
 
+## テスト結果レポート (HTML)
+
+```bash
+python3 tests/check_dataproducts.py --html target/test-report --self-test-log <検査自体のテストの出力>
+```
+
+`target/test-report/index.html` に、他のアプリのテストレポートと同じ配色の、1 枚の HTML を書きます (合否、検査の種類ごと (A〜K)、プロダクトごと、エラーと警告の一覧、検査自体のテストの結果)。
+Pipeline `test-datamesh-dataproducts` は、検査が失敗しても (`finally` で)、共通の Task `publish-test-report` で、このレポートを公開します。
+URL は、`http://datamesh-dataproducts-test-report-quarkusdroneshop-cicd.apps.<クラスタ>/` です (Pipeline の result `report-url` にも出ます)。
+
 ## 検査しないこと (実機が必要)
 
 - Flink ジョブが、実際に起動し、Kafka から読み、Iceberg に書くか

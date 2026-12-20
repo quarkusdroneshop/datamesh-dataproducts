@@ -16,6 +16,7 @@
   K. スキーマ進化: git の前のバージョン (--base) と比べて、Avro の後方互換を壊していない
 
 使い方:  python3 tests/check_dataproducts.py [--root <dir>] [--repo-root <dir>] [--base <git ref>] [--strict]
+                                          [--html <出力先>] [--self-test-log <file>]   (HTML のレポートを書く)
   終了コード: 0 = 問題なし / 1 = エラーあり (--strict では、警告も、エラー扱い)
 """
 import argparse
@@ -53,14 +54,26 @@ SQL_START = {"CREATE", "INSERT", "SET", "USE", "DROP", "ALTER", "BEGIN", "END", 
 AVRO_PRIMITIVES = {"null", "boolean", "int", "long", "float", "double", "bytes", "string"}
 
 errors, warnings = [], []
+CHECKED = {}          # 検査の種類ごとの、検査した数
+records = []          # (重大度, 検査の種類, 場所, 内容) レポート用
+_cur = ["A"]          # いま行っている検査の種類。err / warn が、既定で使う
+
+CATEGORIES = {
+    "A": "Avro スキーマの正しさ", "B": "SQL の構文 (かっこ・引用符・変数)", "C": "Flink の表の定義",
+    "D": "Avro の表 ⇔ スキーマの列", "E": "Trino のビュー ⇔ Iceberg の DDL", "F": "Iceberg の INSERT 先",
+    "G": "スキーマの複製のずれ", "H": "Avro ⇔ Flink の型", "I": "Flink の INSERT (列数・列・型)",
+    "J": "トピックのつながり", "K": "スキーマ進化 (後方互換)",
+}
 
 
-def err(where, msg):
+def err(where, msg, cat=None):
     errors.append(f"{where}: {msg}")
+    records.append(("error", cat or _cur[0], where, msg))
 
 
-def warn(where, msg):
+def warn(where, msg, cat=None):
     warnings.append(f"{where}: {msg}")
+    records.append(("warn", cat or _cur[0], where, msg))
 
 
 # ───────────────────────── Avro ─────────────────────────
@@ -453,6 +466,7 @@ def insert_diff(src, dst, path):
 
 
 def check_inserts(flink, file_tables, ice_tables):
+    n = 0
     for f, stmts in flink.items():
         tabs = file_tables[f]
         for s in stmts:
@@ -467,6 +481,7 @@ def check_inserts(flink, file_tables, ice_tables):
                 tcols = tabs.get(short)
             if tcols is None:
                 continue  # 書き込み先が見つからない (C/F で、別に報告する)
+            n += 1
             if any(c for _, _, c in tcols):
                 targets = None  # メタデータ列があるときは、列数を比べない
             else:
@@ -504,6 +519,7 @@ def check_inserts(flink, file_tables, ice_tables):
                     if st is not None:
                         for sev, msg in insert_diff(st, ttype, f"INSERT INTO {tgt_full}: {k + 1} 番目の列 '{tname}'"):
                             (err if sev == "error" else warn)(f, msg)
+    return n
 
 
 # ───────────────────────── 複製 / 進化 / トピック ─────────────────────────
@@ -656,16 +672,18 @@ def check_topics(kafka_tables):
 
 
 # ───────────────────────── 本体 ─────────────────────────
-def run(root, repo_root=None, base=None, strict=False, out=print):
-    """検査を行う → (エラーの数, 警告の数)"""
+def run(root, repo_root=None, base=None, strict=False, out=print, html_dir=None, self_test_log=None, site=None):
+    """検査を行う → (エラーの数, 警告の数)。html_dir を渡すと、HTML のレポート (index.html) も書く"""
     errors.clear()
     warnings.clear()
+    records.clear()
     root = Path(root)
     repo_root = Path(repo_root) if repo_root else root.parent
     files = lambda pat: sorted(p for p in root.rglob(pat) if ".git" not in p.relative_to(root).parts and "tests" not in p.relative_to(root).parts)  # noqa: E731
     rel = lambda p: str(p.relative_to(root))  # noqa: E731
 
     # A. Avro
+    _cur[0] = "A"
     avros = {}
     for p in files("*.avsc"):
         s = check_avro(p, rel(p))
@@ -673,6 +691,7 @@ def run(root, repo_root=None, base=None, strict=False, out=print):
             avros[rel(p)] = s
 
     # B. SQL (全部) と、種類ごとの整理
+    _cur[0] = "B"
     flink, iceberg, trino = {}, {}, {}
     for p in files("*.sql"):
         stmts = check_sql(p, rel(p))
@@ -692,7 +711,8 @@ def run(root, repo_root=None, base=None, strict=False, out=print):
     if not ice_tables:
         err("iceberg/", "Iceberg の表が、1 つも見つかりません")
 
-    # C/D/F. Flink
+    # C/D/F/H. Flink
+    _cur[0] = "C"
     avro_fields = {k: avro_top_fields(v) for k, v in avros.items()}
     file_tables, kafka_tables, n_types = {}, [], 0
     for f, stmts in flink.items():
@@ -728,7 +748,7 @@ def run(root, repo_root=None, base=None, strict=False, out=print):
                     pass
                 elif short not in tables:
                     if "." in tgt:
-                        err(f, f"INSERT 先 '{tgt}' が、Iceberg の DDL (iceberg/*.sql) にありません")
+                        err(f, f"INSERT 先 '{tgt}' が、Iceberg の DDL (iceberg/*.sql) にありません", "F")
                     else:
                         err(f, f"INSERT 先 '{tgt}' が、このファイルで CREATE TABLE されていません")
             ms = mask_strings(s)
@@ -750,16 +770,16 @@ def run(root, repo_root=None, base=None, strict=False, out=print):
             if name.split(".")[-1] in DERIVED_TABLES and (best is None or best_score < max(2, int(len(real) * 0.8))):
                 continue
             if best is None or best_score < max(2, int(len(real) * 0.8)):
-                warn(f, f"表 '{name}' (Avro) に対応する .avsc を、特定できません (スキーマの無い、派生のトピックなら、問題ありません)")
+                warn(f, f"表 '{name}' (Avro) に対応する .avsc を、特定できません (スキーマの無い、派生のトピックなら、問題ありません)", "D")
                 continue
             fields = avro_fields[best]
             extra = sorted(real - set(fields))
             if extra:
-                err(f, f"表 '{name}' に、スキーマ {best} に無い列があります (綴りの誤りか): {', '.join(extra)}")
+                err(f, f"表 '{name}' に、スキーマ {best} に無い列があります (綴りの誤りか): {', '.join(extra)}", "D")
             if name.split(".")[-1] in inserted:  # 書き込む側 (シンク) だけ、必須の項目の欠けを検査する
                 missing = sorted(k for k, req in fields.items() if req and k not in real)
                 if missing:
-                    err(f, f"シンク '{name}' に、スキーマ {best} の必須の項目が足りません: {', '.join(missing)}")
+                    err(f, f"シンク '{name}' に、スキーマ {best} の必須の項目が足りません: {', '.join(missing)}", "D")
             # H. 型
             sc = avros[best]
             atree = T.avro_tree(sc, T.collect_named(sc))
@@ -770,16 +790,20 @@ def run(root, repo_root=None, base=None, strict=False, out=print):
                 n_types += 1
                 is_sink = name.split(".")[-1] in inserted
                 for sev, msg in T.type_diff(afields[cname], ctype, f"表 '{name}' の列 '{cname}' (スキーマ {best})", a_extra_ok=not is_sink):
-                    (err if sev == "error" else warn)(f, msg)
+                    (err if sev == "error" else warn)(f, msg, "H")
 
     # I. INSERT の列数・列・型
-    check_inserts(flink, file_tables, ice_tables)
+    _cur[0] = "I"
+    n_ins = check_inserts(flink, file_tables, ice_tables)
 
     # E. Trino のビュー ⇔ Iceberg の DDL
+    _cur[0] = "E"
+    n_views = 0
     for f, stmts in trino.items():
         for s in stmts:
             if not re.match(r"\s*CREATE\s+(OR\s+REPLACE\s+)?VIEW", s, re.I):
                 continue
+            n_views += 1
             src = re.findall(r"\b(?:FROM|JOIN)\s+iceberg\.dataproducts\.(\w+)", s, re.I)
             for tname in src:
                 if tname not in ice_tables:
@@ -792,11 +816,21 @@ def run(root, repo_root=None, base=None, strict=False, out=print):
                         err(f, f"ビューの列 '{m.group(1)}' が、表 {src[0]} ({ice_tables[src[0]][1]}) にありません")
 
     # J. トピックのつながり
+    _cur[0] = "J"
     check_topics(kafka_tables)
     # G. スキーマの複製
+    _cur[0] = "G"
     n_copies = check_copies(root, repo_root, avros) if repo_root.exists() else 0
     # K. スキーマ進化
+    _cur[0] = "K"
     n_evo = check_evolution(root, avros, base)
+    n_ice_ins = sum(1 for stmts in flink.values() for st in stmts
+                    if re.match(r"\s*INSERT\s+(?:INTO|OVERWRITE)\s+[\w`]+\.", st, re.I))
+    CHECKED.clear()
+    CHECKED.update({"A": len(avros), "B": sum(map(len, flink.values())) + sum(map(len, iceberg.values())) + sum(map(len, trino.values())),
+                    "C": sum(map(len, flink.values())), "D": sum(1 for k in kafka_tables), "E": n_views, "F": n_ice_ins,
+                    "G": n_copies, "H": n_types, "I": n_ins, "J": len(kafka_tables), "K": n_evo})
+    CHECKED["_base"] = base
 
     n = (len(avros), sum(map(len, flink.values())), sum(map(len, iceberg.values())), sum(map(len, trino.values())))
     out(f"検査した数: Avro {n[0]} / Flink の文 {n[1]} (ファイル {len(flink)}) / "
@@ -809,6 +843,16 @@ def run(root, repo_root=None, base=None, strict=False, out=print):
         out(f"ERROR {e}")
     bad = len(errors) + (len(warnings) if strict else 0)
     out(f"結果: エラー {len(errors)} 件 / 警告 {len(warnings)} 件 -> {'NG' if bad else 'OK'}")
+    if html_dir:
+        import dp_report
+        rev = None
+        try:
+            rev = subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=10).stdout.strip() or None
+        except Exception:  # noqa: BLE001
+            pass
+        path = dp_report.write_html(html_dir, records=list(records), categories=CATEGORIES, checked=dict(CHECKED), root=root,
+                                    strict=strict, self_test_log=self_test_log, git_rev=rev, site=site)
+        out(f"レポート: {path}")
     return len(errors), len(warnings)
 
 
@@ -818,8 +862,10 @@ def main():
     ap.add_argument("--repo-root", default=None, help="複製 (datamesh-console・アプリ) を探す、上位のディレクトリ。省略時は、--root の 1 つ上")
     ap.add_argument("--base", default=None, help="スキーマ進化の比較元の git の版 (例: HEAD, origin/main)。省略すると、進化の検査はしない")
     ap.add_argument("--strict", action="store_true", help="警告も、エラーとして扱う")
+    ap.add_argument("--html", default=None, help="HTML のレポート (index.html) を書く、出力先のディレクトリ")
+    ap.add_argument("--self-test-log", default=None, help="検査自体のテストの出力 (レポートに載せる)")
     a = ap.parse_args()
-    e, w = run(a.root, a.repo_root, a.base, a.strict)
+    e, w = run(a.root, a.repo_root, a.base, a.strict, html_dir=a.html, self_test_log=a.self_test_log)
     return 1 if (e + (w if a.strict else 0)) else 0
 
 

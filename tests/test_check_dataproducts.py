@@ -29,7 +29,7 @@ COPY_SOURCES = ["datamesh-console/schemas", "quarkusdroneshop-homeoffice/src/mai
 
 
 def _ignore(_d, names):
-    return [n for n in names if n in (".git", "__pycache__", "node_modules")]
+    return [n for n in names if n in (".git", "__pycache__", "node_modules", "target")]
 
 
 class Tree:
@@ -217,6 +217,37 @@ class TestEvolution(Base):
         e, _, out = self.t.run(base="HEAD")
         self.assertGreater(e, 0, out)
         self.assertIn("型が変わっています", out)
+
+
+# ───────── HTML のレポート ─────────
+class TestReport(Base):
+    def test_report_ok(self):
+        out = self.t.tmp / "report"
+        C.run(self.t.root, self.t.tmp, None, False, out=lambda *_: None, html_dir=out)
+        page = (out / "index.html").read_text(encoding="utf-8")
+        self.assertIn("OK — 問題は検出されていません", page)
+        self.assertIn("dataproduct-customer-360", page)
+
+    def test_report_lists_errors(self):
+        self.t.edit("dataproduct-customer-360/flink/customer-360-job.sql", "    totalOrders     BIGINT,", "    totalOrders     INT,")
+        out = self.t.tmp / "report"
+        log = self.t.tmp / "self-test.log"
+        log.write_text("Ran 3 tests in 0.1s\n\nOK\n", encoding="utf-8")
+        e, _ = C.run(self.t.root, self.t.tmp, None, False, out=lambda *_: None, html_dir=out, self_test_log=log)
+        self.assertGreater(e, 0)
+        page = (out / "index.html").read_text(encoding="utf-8")
+        self.assertIn("NG — 問題があります", page)
+        self.assertIn("型が違います", page)
+        self.assertIn("検査自体のテスト", page)
+
+    def test_report_escapes_html(self):
+        import dp_report
+        out = self.t.tmp / "report2"
+        dp_report.write_html(out, records=[("error", "A", "x/<b>.sql", "<script>alert(1)</script>")], categories={"A": "t"},
+                             checked={"A": 1}, root=self.t.root)
+        page = (out / "index.html").read_text(encoding="utf-8")
+        self.assertNotIn("<script>alert(1)</script>", page)
+        self.assertIn("&lt;script&gt;", page)
 
 
 # ───────── dp_types の単体テスト ─────────

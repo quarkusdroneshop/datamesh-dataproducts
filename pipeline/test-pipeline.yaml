@@ -35,6 +35,9 @@ spec:
     - name: check-summary
       description: 検査の結果の、最後の 1 行
       value: $(tasks.check-dataproducts.results.summary)
+    - name: report-url
+      description: テスト結果レポート (HTML) の URL
+      value: $(tasks.publish-test-report.results.report-url)
   workspaces:
     - name: shared-workspace
   tasks:
@@ -78,14 +81,27 @@ spec:
             script: |
               #!/usr/bin/env bash
               set -uo pipefail
-              # 1. 検査自体のテスト (欠陥を入れて、検出できることを確かめる)。失敗したら、検査を信用できないので、ここで止める
-              python3 -I -m unittest discover -s tests 2>&1 | tail -15 || exit 1
-              [ "${PIPESTATUS[0]}" -eq 0 ] || { echo "検査自体のテストが、失敗しました"; exit 1; }
-              # 2. データプロダクトの検査
-              args=()
+              mkdir -p target/test-report
+              # 1. 検査自体のテスト (欠陥を入れて、検出できることを確かめる)。結果は、レポートに載せる
+              python3 -I -m unittest discover -s tests > target/test-report/self-test.log 2>&1
+              st=$?
+              tail -15 target/test-report/self-test.log
+              # 2. データプロダクトの検査 (失敗しても、HTML のレポートは、書く)
+              args=(--html target/test-report --self-test-log target/test-report/self-test.log)
               [ "$STRICT" = "true" ] && args+=(--strict)
               [ -n "$BASE" ] && args+=(--base "$BASE")
               python3 -I tests/check_dataproducts.py "${args[@]}" 2>&1 | tee /tmp/check.log
               rc=${PIPESTATUS[0]}
-              tail -1 /tmp/check.log | tr -d '\n' > "$(results.summary.path)"
+              tail -2 /tmp/check.log | head -1 | tr -d '\n' > "$(results.summary.path)"
+              if [ "$st" -ne 0 ]; then echo "検査自体のテストが、失敗しました (検査を信用できません)"; exit 1; fi
               exit "$rc"
+
+  finally:
+    # 検査が失敗しても、レポートは公開する (失敗したときこそ、見たいので)
+    - name: publish-test-report
+      taskRef: {kind: Task, name: publish-test-report}
+      params:
+        - {name: APP_NAME, value: datamesh-dataproducts}
+        - {name: NAMESPACE, value: quarkusdroneshop-cicd}
+      workspaces:
+        - {name: source, workspace: shared-workspace}
