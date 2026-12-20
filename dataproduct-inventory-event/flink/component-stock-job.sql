@@ -47,6 +47,7 @@ CREATE TABLE component_stock_events (
     'value.avro-confluent.subject' = 'component-stock-events-value'
 );
 
+SET 'pipeline.name' = 'inventory-event/stock-events';
 INSERT INTO component_stock_events
 SELECT
     UUID()                                                       AS eventId,
@@ -82,6 +83,7 @@ CREATE TABLE component_stock_current (
     'value.avro-confluent.subject' = 'component-stock-current-value'
 );
 
+SET 'pipeline.name' = 'inventory-event/stock-current';
 INSERT INTO component_stock_current
 SELECT
     skuId,

@@ -62,6 +62,7 @@ CREATE TABLE customer_360 (
 
 -- ORDER_PLACED イベントが来るたびに customerName ごとの統合プロファイルを
 -- 更新する (無限 GROUP BY → upsert-kafka で受ける)。
+SET 'pipeline.name' = 'customer-360/current-profile';
 INSERT INTO customer_360
 SELECT
     lineItem.name                        AS customerName,
@@ -112,6 +113,7 @@ CREATE TABLE order_events_src_for_iceberg (
     'value.avro-confluent.subject' = 'order-events-value'
 );
 
+SET 'pipeline.name' = 'customer-360/history-to-iceberg';
 INSERT INTO iceberg_catalog.dataproducts.customer_events_history
 SELECT
     lineItem.name   AS customer_name,

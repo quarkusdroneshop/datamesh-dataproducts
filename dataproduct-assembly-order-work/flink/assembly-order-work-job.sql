@@ -159,6 +159,7 @@ SELECT o.id, o.orderSource, o.location, o.loyaltyMemberId, o.event_time,
        t.itemId, t.item, t.name, t.price, 'QDCA10PRO'
 FROM orders_in AS o CROSS JOIN UNNEST(o.qdca10proLineItems) AS t(itemId, item, name, price);
 
+SET 'pipeline.name' = 'assembly-order-work/dispatch-and-work';
 BEGIN STATEMENT SET;
 
 -- 1. 振り分け: 依頼を組立ラインごとに ORDER_PLACED として出力 (QDCA 向け)

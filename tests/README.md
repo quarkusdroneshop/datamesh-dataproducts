@@ -26,6 +26,7 @@ python3 -m unittest discover -s tests          # 検査自体のテスト (欠�
 | I | Flink の `INSERT`: `SELECT` の列数が、書き込み先と同じ。`SELECT` の列が、読み込み元にある。型が、書き込み先に合う (数値の拡大は、許す。時刻の精度の違いは、警告)。名前が別の列と入れ替わっていると、警告 |
 | J | トピックのつながり: 読むトピックを、書くもの (Flink のシンク、またはアプリ) がある。同じトピックの Avro subject が、表の間で一致する。書かれるのに読まれないトピックと、複数のプロダクトが書くトピックは、警告 |
 | K | スキーマ進化: `--base` の git の版と比べて、Avro が後方互換 (新しいスキーマが、古いデータを読める) を保つ。新しい項目に default がない、型が読み書きできない、enum の記号の削除、`record` 名の変更を検出する |
+| L | Flink ジョブの名前: すべてのジョブ (`STATEMENT SET` 1 つ、または、その外の `INSERT` 1 つ) の直前に、`SET 'pipeline.name' = '<プロダクト>/<名前>';` がある。名前は、リポジトリ全体で一意で、自動の名前 (`insert-into…`) ではない。ArgoCD のジョブ入れ替え (`docs/argocd-release.md`) が、この名前で、古いジョブを探して止める |
 
 ## アプリのトピックの一覧を直すとき (J)
 
@@ -43,6 +44,7 @@ Pipeline では、パラメーター `BASE` と `GIT_DEPTH` で渡します (浅
 `test_check_dataproducts.py` は、実際のデータプロダクトを、一時のディレクトリに複製して、欠陥を 1 つずつ入れ、検査が止めることを確かめます (変異テスト)。
 何も入れない状態が、エラー 0・警告 0 で通ること (誤検出が無いこと) も、確かめます。
 検査を直したら、このテストを通してください。新しい検査を足したら、対応する欠陥のテストも足します。
+`release/` のスクリプトは、偽の Flink・Apicurio のサーバーに対して、`test_release_scripts.py` が、確かめます。ArgoCD 用に生成したファイルの、ずれは、`test_release_deploy.py` が、検出します。
 複製 (`datamesh-console` など) や `git` が無い環境では、該当のテストは、飛ばされます。
 
 ## テスト結果レポート (HTML)
@@ -51,7 +53,7 @@ Pipeline では、パラメーター `BASE` と `GIT_DEPTH` で渡します (浅
 python3 tests/check_dataproducts.py --html target/test-report --self-test-log <検査自体のテストの出力>
 ```
 
-`target/test-report/index.html` に、他のアプリのテストレポートと同じ配色の、1 枚の HTML を書きます (合否、検査の種類ごと (A〜K)、プロダクトごと、エラーと警告の一覧、検査自体のテストの結果)。
+`target/test-report/index.html` に、他のアプリのテストレポートと同じ配色の、1 枚の HTML を書きます (合否、検査の種類ごと (A〜L)、プロダクトごと、エラーと警告の一覧、検査自体のテストの結果)。
 Pipeline `test-datamesh-dataproducts` は、検査が失敗しても (`finally` で)、共通の Task `publish-test-report` で、このレポートを公開します。
 URL は、`http://datamesh-dataproducts-test-report-quarkusdroneshop-cicd.apps.<クラスタ>/` です (Pipeline の result `report-url` にも出ます)。
 

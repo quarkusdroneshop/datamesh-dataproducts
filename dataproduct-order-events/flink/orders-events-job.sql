@@ -265,6 +265,7 @@ CREATE TABLE order_events_from_eighty_six (
 -- eventId は UUID() (非決定的) ではなく、ソースイベントの内容から決定論的に
 -- 生成する。ジョブ再起動でチェックポイントより前から再処理された場合でも
 -- 同一の eventId が得られるため、order_events_history 側で重複排除しやすい。
+SET 'pipeline.name' = 'order-events/normalize';
 BEGIN STATEMENT SET;
 
 -- =========================================================

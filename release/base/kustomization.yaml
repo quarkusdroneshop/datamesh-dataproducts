@@ -1,0 +1,17 @@
+# 全プロダクトで共通の、リリース用スクリプト (ConfigMap dp-release-scripts)。
+# プロダクトごとの Application とは別の、共通の Application (dp-common) が、サイトごとに 1 つ持つ。
+# (プロダクトごとに持つと、同じ ConfigMap を、複数の Application が持つことになるため)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: quarkusdroneshop-demo
+generatorOptions:
+  disableNameSuffixHash: true
+  labels:
+    app.kubernetes.io/part-of: quarkusdroneshop
+    app.kubernetes.io/name: dp-release
+configMapGenerator:
+  - name: dp-release-scripts
+    files:
+      - scripts/register_schemas.py
+      - scripts/flink_replace.py
+      - scripts/flink_submit.sh

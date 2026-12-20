@@ -132,6 +132,34 @@ class TestTypes(Base):
         self.assertNotIn("madeBy", out)
 
 
+# ───────── L. Flink ジョブの名前 ─────────
+class TestJobNames(Base):
+    P = "dataproduct-customer-360/flink/customer-360-job.sql"
+
+    def test_missing_name(self):
+        self.assertDetects("pipeline.name' = '<プロダクト>", lambda t: t.edit(
+            self.P, "SET 'pipeline.name' = 'customer-360/history-to-iceberg';\n", ""))
+
+    def test_duplicate_name(self):
+        self.assertDetects("重複しています", lambda t: t.edit(
+            self.P, "'customer-360/history-to-iceberg'", "'customer-360/current-profile'"))
+
+    def test_auto_name_rejected(self):
+        self.assertDetects("自動の名前", lambda t: t.edit(
+            self.P, "'customer-360/current-profile'", "'insert-into_default_catalog.default_database.customer_360'"))
+
+    def test_bad_characters(self):
+        self.assertDetects("小文字・数字", lambda t: t.edit(
+            self.P, "'customer-360/current-profile'", "'Customer 360'"))
+
+    def test_job_units(self):
+        import check_dataproducts as c
+        sql = ("SET 'pipeline.name' = 'a/x';\nINSERT INTO t SELECT 1;\n"
+               "SET 'pipeline.name' = 'a/y';\nBEGIN STATEMENT SET;\nINSERT INTO u SELECT 1;\nINSERT INTO v SELECT 1;\nEND;\n"
+               "-- INSERT INTO ignored SELECT 1;\nINSERT INTO w SELECT 1;\n")
+        self.assertEqual([n for _, n in c.job_units(sql)], ["a/x", "a/y", None])
+
+
 # ───────── I. INSERT ─────────
 class TestInsert(Base):
     def test_arity(self):

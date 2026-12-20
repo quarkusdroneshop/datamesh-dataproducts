@@ -93,6 +93,7 @@ CREATE TABLE stockout_risk (
 -- 別々に (もう片方は 0 で) append する形に変更し、append-only 制約を回避する。
 -- 集計 (2種の部分行を item・window で合算) は下流 (Trino ビュー) で行う。
 -- =========================================================
+SET 'pipeline.name' = 'inventory-analytics/turnover-from-stock-events';
 INSERT INTO inventory_turnover
 SELECT
     item,
@@ -104,6 +105,7 @@ FROM TABLE(TUMBLE(TABLE component_stock_events_src, DESCRIPTOR(eventTimestamp), 
 WHERE eventType = 'RESTOCK_REQUESTED'
 GROUP BY window_start, window_end, item;
 
+SET 'pipeline.name' = 'inventory-analytics/turnover-from-order-events';
 INSERT INTO inventory_turnover
 SELECT
     lineItem.item AS item,
@@ -118,6 +120,7 @@ GROUP BY window_start, window_end, lineItem.item;
 -- =========================================================
 -- item ごとの欠品リスク (upsert): 直近1時間に欠品キャンセルがあれば atRisk=true
 -- =========================================================
+SET 'pipeline.name' = 'inventory-analytics/stockout-risk';
 INSERT INTO stockout_risk
 SELECT
     lineItem.item AS item,
@@ -186,6 +189,7 @@ CREATE TABLE order_events_src_for_iceberg (
 -- Kafka 側と同じ理由 (FULL OUTER JOIN は retract ストリームを生成し、
 -- 素の Iceberg 追記シンクでは受け付けられない) で、JOIN せず部分行を
 -- 2本の INSERT で append する。
+SET 'pipeline.name' = 'inventory-analytics/turnover-from-stock-events-to-iceberg';
 INSERT INTO iceberg_catalog.dataproducts.inventory_turnover
 SELECT
     item,
@@ -197,6 +201,7 @@ FROM TABLE(TUMBLE(TABLE component_stock_events_src_for_iceberg, DESCRIPTOR(event
 WHERE eventType = 'RESTOCK_REQUESTED'
 GROUP BY window_start, window_end, item;
 
+SET 'pipeline.name' = 'inventory-analytics/turnover-from-order-events-to-iceberg';
 INSERT INTO iceberg_catalog.dataproducts.inventory_turnover
 SELECT
     lineItem.item AS item,
@@ -214,6 +219,7 @@ GROUP BY window_start, window_end, lineItem.item;
 -- テーブルのため、更新/削除を含む changelog はそのまま書き込めない。
 -- 1時間窓で区切って append-only にした上で書き込む
 -- (窓内で欠品キャンセルが1件でもあれば at_risk=true の行を1件 append する)。
+SET 'pipeline.name' = 'inventory-analytics/stockout-risk-to-iceberg';
 INSERT INTO iceberg_catalog.dataproducts.stockout_risk
 SELECT
     lineItem.item       AS item,

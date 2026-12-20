@@ -90,6 +90,7 @@ CREATE TABLE sales_trends_daily (
 );
 
 -- 5分 Tumbling Window
+SET 'pipeline.name' = 'real-time-sales-trends/sales-trends-5m';
 INSERT INTO sales_trends_5m
 SELECT
     lineItem.item                          AS item,
@@ -109,6 +110,7 @@ GROUP BY window_start, window_end, lineItem.item, lineItem.assemblyLine, locatio
 -- 5分に短縮している (テーブル名/フィールド名は "daily" のまま、実体は
 -- 5分足の sales_trends_5m と同じ集計になる)。本番相当の日次集計へ戻す
 -- 場合は INTERVAL '1' DAY に戻すこと。
+SET 'pipeline.name' = 'real-time-sales-trends/sales-trends-daily';
 INSERT INTO sales_trends_daily
 SELECT
     lineItem.item                          AS item,
@@ -178,6 +180,7 @@ CREATE TABLE order_events_src_for_iceberg (
     'value.avro-confluent.subject' = 'order-events-value'
 );
 
+SET 'pipeline.name' = 'real-time-sales-trends/sales-trends-5m-to-iceberg';
 INSERT INTO iceberg_catalog.dataproducts.sales_trends_5m
 SELECT
     lineItem.item                              AS item,
@@ -194,6 +197,7 @@ WHERE eventType = 'LINE_ITEM_STATUS_CHANGED' AND orderStatus = 'FULFILLED'
 GROUP BY window_start, window_end, lineItem.item, lineItem.assemblyLine, location;
 
 -- 上の sales_trends_daily (Kafka) と同じ理由でウィンドウ幅を5分に短縮している。
+SET 'pipeline.name' = 'real-time-sales-trends/sales-trends-daily-to-iceberg';
 INSERT INTO iceberg_catalog.dataproducts.sales_trends_daily
 SELECT
     lineItem.item                              AS item,

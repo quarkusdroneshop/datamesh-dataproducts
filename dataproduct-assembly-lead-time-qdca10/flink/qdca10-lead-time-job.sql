@@ -112,6 +112,7 @@ CREATE CATALOG iceberg_catalog WITH (
     'warehouse' = 'dataproducts'
 );
 
+SET 'pipeline.name' = 'assembly-lead-time-qdca10/lead-time';
 EXECUTE STATEMENT SET
 BEGIN
 INSERT INTO qdca10_lead_time

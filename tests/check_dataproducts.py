@@ -62,7 +62,7 @@ CATEGORIES = {
     "A": "Avro スキーマの正しさ", "B": "SQL の構文 (かっこ・引用符・変数)", "C": "Flink の表の定義",
     "D": "Avro の表 ⇔ スキーマの列", "E": "Trino のビュー ⇔ Iceberg の DDL", "F": "Iceberg の INSERT 先",
     "G": "スキーマの複製のずれ", "H": "Avro ⇔ Flink の型", "I": "Flink の INSERT (列数・列・型)",
-    "J": "トピックのつながり", "K": "スキーマ進化 (後方互換)",
+    "J": "トピックのつながり", "K": "スキーマ進化 (後方互換)", "L": "Flink ジョブの名前 (pipeline.name)",
 }
 
 
@@ -522,6 +522,62 @@ def check_inserts(flink, file_tables, ice_tables):
     return n
 
 
+# ───────────────────────── L. Flink ジョブの名前
+_JOB_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._/-]*$")
+_SET_NAME_RE = re.compile(r"""^\s*SET\s+'pipeline\.name'\s*=\s*'([^']*)'\s*;""", re.I)
+_SET_START_RE = re.compile(r"^\s*(?:BEGIN\s+STATEMENT\s+SET|EXECUTE\s+STATEMENT\s+SET)\b", re.I)
+_INSERT_RE = re.compile(r"^\s*INSERT\s+(?:INTO|OVERWRITE)\b", re.I)
+_END_RE = re.compile(r"^\s*END\s*;", re.I)
+
+
+def job_units(text):
+    """SQL から、ジョブの単位 (STATEMENT SET 1 つ、または、その外の INSERT 1 つ) を取り出す。
+    → [(行番号, 直前の pipeline.name または None)]。ArgoCD の入れ替えは、この名前で、古いジョブを探して止める"""
+    units, pending, in_set = [], None, False
+    for i, line in enumerate(text.splitlines(), 1):
+        if line.lstrip().startswith("--"):
+            continue
+        m = _SET_NAME_RE.match(line)
+        if m:
+            pending = m.group(1)
+            continue
+        if in_set:
+            if _END_RE.match(line):
+                in_set = False
+            continue
+        if _SET_START_RE.match(line):
+            units.append((i, pending))
+            pending, in_set = None, True
+        elif _INSERT_RE.match(line):
+            units.append((i, pending))
+            pending = None
+    return units
+
+
+def check_job_names(root, flink):
+    """L. すべてのジョブに、一意の pipeline.name があること。
+    名前が無いと、実行中のジョブを、名前で特定できない (自動の名前は、同じ表への INSERT で重複する)。"""
+    seen = {}
+    n = 0
+    for f in sorted(flink):
+        text = (Path(root) / f).read_text(encoding="utf-8")
+        for line_no, name in job_units(text):
+            n += 1
+            where = f"{f}:{line_no}"
+            if not name:
+                err(where, "ジョブに SET 'pipeline.name' = '<プロダクト>/<ジョブ名>'; が、ありません (直前の行に書く)", "L")
+                continue
+            if not _JOB_NAME_RE.match(name):
+                err(where, f"pipeline.name '{name}' は、小文字・数字・ . _ / - だけにしてください", "L")
+            if name.startswith("insert-into"):
+                err(where, f"pipeline.name '{name}' は、Flink の自動の名前です。意味のある名前にしてください", "L")
+            if name in seen:
+                err(where, f"pipeline.name '{name}' が、{seen[name]} と重複しています (入れ替えで、別のジョブを止めてしまう)", "L")
+            else:
+                seen[name] = where
+    return n
+
+
 # ───────────────────────── 複製 / 進化 / トピック ─────────────────────────
 def _norm_json(t, drop_top=False):
     def go(x, top=False):
@@ -796,6 +852,10 @@ def run(root, repo_root=None, base=None, strict=False, out=print, html_dir=None,
     _cur[0] = "I"
     n_ins = check_inserts(flink, file_tables, ice_tables)
 
+    # L. Flink ジョブの名前
+    _cur[0] = "L"
+    n_jobs = check_job_names(root, flink)
+
     # E. Trino のビュー ⇔ Iceberg の DDL
     _cur[0] = "E"
     n_views = 0
@@ -829,7 +889,7 @@ def run(root, repo_root=None, base=None, strict=False, out=print, html_dir=None,
     CHECKED.clear()
     CHECKED.update({"A": len(avros), "B": sum(map(len, flink.values())) + sum(map(len, iceberg.values())) + sum(map(len, trino.values())),
                     "C": sum(map(len, flink.values())), "D": sum(1 for k in kafka_tables), "E": n_views, "F": n_ice_ins,
-                    "G": n_copies, "H": n_types, "I": n_ins, "J": len(kafka_tables), "K": n_evo})
+                    "G": n_copies, "H": n_types, "I": n_ins, "J": len(kafka_tables), "K": n_evo, "L": n_jobs})
     CHECKED["_base"] = base
 
     n = (len(avros), sum(map(len, flink.values())), sum(map(len, iceberg.values())), sum(map(len, trino.values())))
