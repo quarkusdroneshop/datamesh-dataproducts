@@ -37,7 +37,7 @@ spec:
       value: $(tasks.check-dataproducts.results.summary)
     - name: report-url
       description: テスト結果レポート (HTML) の URL
-      value: $(tasks.publish-test-report.results.report-url)
+      value: $(finally.publish-test-report.results.report-url)
   workspaces:
     - name: shared-workspace
   tasks:
