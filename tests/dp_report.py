@@ -66,7 +66,34 @@ def _product_of(where):
     return m.group(1) if m else None
 
 
-def write_html(outdir, *, records, categories, checked, root, strict=False, self_test_log=None, git_rev=None, site=None):
+LEVEL_LABEL = {"auto": ("ok", "自動 Sync"), "manual": ("wn", "人が判断"), "blocked": ("ng", "止める"), "unchanged": ("sk", "変更なし")}
+
+
+def _gate_html(gate):
+    if not gate:
+        return ""
+    dec = gate.get("decision", "unchanged")
+    cls, label = LEVEL_LABEL.get(dec, ("sk", dec))
+    rows = []
+    for p, v in gate.get("products", {}).items():
+        if v["level"] == "unchanged":
+            continue
+        c, lab = LEVEL_LABEL[v["level"]]
+        why = "".join(f"<div class='msg'>{_e(r)}</div>" for r in v["reasons"]) or "<span class='note'>他に影響する変更は、ありません</span>"
+        imp = "".join(
+            f"<div class='loc'>{_e(i['kind'])}: " + _e(i.get('product', '') + ' ' + i.get('where', '') + (' (' + i['table'] + ')' if i.get('table') else '')) + "</div>"
+            for i in v["impact"][:12]) or "<span class='note'>-</span>"
+        apps = ", ".join(v["applications"]) or "-"
+        rows.append(f"<tr><td><code>{_e(p)}</code><div class='loc'>{_e(apps)}</div></td><td><span class='badge {c}'>{lab}</span></td><td>{why}</td><td>{imp}</td></tr>")
+    body = ("<table><tr><th>プロダクト / Application</th><th>判定</th><th>理由 (人が判断・止める)</th><th>影響を受ける側</th></tr>" + "".join(rows) + "</table>"
+            if rows else "<p class='note'>変更されたプロダクトは、ありません。</p>")
+    err = f"<p class='note'>判定できませんでした: {_e(gate['error'])}</p>" if gate.get("error") else ""
+    return (f"<section id='gate'><h2>リリース可否 <span class='badge {cls}'>{label}</span></h2>"
+            f"<p class='note'>比較元: {_e(gate.get('base'))} / 変更されたファイル {gate.get('changed_files', 0)} 件。"
+            f"自動 Sync できるのは、他に影響しない変更だけです。それ以外は、OutOfSync のまま止めて、人が差分を見て Sync します。</p>{err}{body}</section>")
+
+
+def write_html(outdir, *, records, categories, checked, root, strict=False, self_test_log=None, git_rev=None, site=None, gate=None):
     errs = [r for r in records if r[0] == "error"]
     warns = [r for r in records if r[0] == "warn"]
     failed = bool(errs or (strict and warns))
@@ -125,7 +152,7 @@ def write_html(outdir, *, records, categories, checked, root, strict=False, self
     meta = f"{now}" + (f"<br>版: {_e(git_rev)}" if git_rev else "") + (f"<br>サイト: {_e(site)}" if site else "")
     verdict = "<span class='verdict ng'>NG — 問題があります</span>" if failed else "<span class='verdict ok'>OK — 問題は検出されていません</span>"
     total_checked = sum(v for k, v in checked.items() if k in categories and isinstance(v, int))
-    nav = [("summary", "概要", ""), ("cats", "検査の種類", ""), ("products", "プロダクト別", ""),
+    nav = [("summary", "概要", "")] + ([("gate", "リリース可否", "")] if gate else []) + [("cats", "検査の種類", ""), ("products", "プロダクト別", ""),
            ("errors", "エラー", f"<span class='b ng'>{len(errs)}</span>" if errs else "<span class='b ok'>0</span>"),
            ("warns", "警告", f"<span class='b wn'>{len(warns)}</span>" if warns else "<span class='b ok'>0</span>")]
     if st_html:
@@ -146,6 +173,7 @@ def write_html(outdir, *, records, categories, checked, root, strict=False, self
 <div class="card"><div class="n {'wn' if warns else 'ok'}">{len(warns)}</div><div class="l">警告</div></div>
 <div class="card"><div class="n">{checked.get('H', 0)}</div><div class="l">型を比べた列</div></div>
 </div></section>
+{_gate_html(gate)}
 <section id="cats"><h2>検査の種類</h2><table><tr><th>種類</th><th>内容</th><th class="num">検査した数</th><th class="num">エラー</th><th class="num">警告</th><th>結果</th></tr>{''.join(cat_rows)}</table>
 <p class="note">K (スキーマ進化) は、比較元の git の版 (--base) を渡したときだけ行います{f'。今回の比較元: {_e(base)}' if base else '。今回は、省略しました'}。</p></section>
 <section id="products"><h2>プロダクト別</h2><table><tr><th>プロダクト</th><th class="num">Avro</th><th class="num">SQL</th><th class="num">エラー</th><th class="num">警告</th><th>結果</th></tr>{''.join(prod_rows)}</table></section>

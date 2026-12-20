@@ -26,15 +26,18 @@ spec:
     - name: BASE
       type: string
       default: ""
-      description: "スキーマ進化 (後方互換) の比較元の git の版 (例: HEAD~1)。空なら、進化の検査はしない。使うときは、GIT_DEPTH を 2 以上にする"
+      description: "比較元の git の版 (例: HEAD~1, origin/main)。空なら、進化の検査と、リリース可否の判定は、しない。使うときは、GIT_DEPTH を、その版に届く深さにする (例: 50)"
     - name: GIT_DEPTH
       type: string
       default: "1"
-      description: "git clone の深さ。BASE で履歴の版と比べるときは、2 以上にする"
+      description: "git clone の深さ。BASE で履歴の版と比べるときは、その版に届く深さにする (例: 50)"
   results:
     - name: check-summary
       description: 検査の結果の、最後の 1 行
       value: $(tasks.check-dataproducts.results.summary)
+    - name: release-decision
+      description: "リリース可否: unchanged | auto (他に影響しない。自動 Sync してよい) | manual (人が差分を見て Sync) | blocked (止める)。BASE が空のときは none"
+      value: $(tasks.check-dataproducts.results.release-decision)
     - name: report-url
       description: テスト結果レポート (HTML) の URL
       value: $(finally.publish-test-report.results.report-url)
@@ -69,6 +72,8 @@ spec:
         results:
           - name: summary
             description: 検査の結果の、最後の 1 行
+          - name: release-decision
+            description: リリース可否 (unchanged | auto | manual | blocked。BASE が空なら none)
         steps:
           - name: check
             image: registry.access.redhat.com/ubi9/python-311:latest
@@ -89,10 +94,13 @@ spec:
               # 2. データプロダクトの検査 (失敗しても、HTML のレポートは、書く)
               args=(--html target/test-report --self-test-log target/test-report/self-test.log)
               [ "$STRICT" = "true" ] && args+=(--strict)
-              [ -n "$BASE" ] && args+=(--base "$BASE")
+              # BASE があれば、スキーマ進化 (K) と、リリース可否の判定 (release-gate.json) もする
+              [ -n "$BASE" ] && args+=(--base "$BASE" --release-gate target/test-report)
               python3 -I tests/check_dataproducts.py "${args[@]}" 2>&1 | tee /tmp/check.log
               rc=${PIPESTATUS[0]}
               tail -2 /tmp/check.log | head -1 | tr -d '\n' > "$(results.summary.path)"
+              if [ -f target/test-report/release-decision ]; then tr -d '\n' < target/test-report/release-decision > "$(results.release-decision.path)"; else printf none > "$(results.release-decision.path)"; fi
+              grep '^リリース可否' /tmp/check.log || true
               if [ "$st" -ne 0 ]; then echo "検査自体のテストが、失敗しました (検査を信用できません)"; exit 1; fi
               exit "$rc"
 

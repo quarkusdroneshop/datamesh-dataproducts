@@ -6,10 +6,11 @@
 python3 tests/check_dataproducts.py            # 問題があれば、終了コード 1
 python3 tests/check_dataproducts.py --strict   # 警告も、エラーとして扱う
 python3 tests/check_dataproducts.py --base HEAD~1   # 前のコミットと比べて、スキーマの後方互換も検査する
+python3 tests/check_dataproducts.py --base origin/main --release-gate target/test-report   # リリース可否の判定 (docs/argocd-release.md)
 python3 -m unittest discover -s tests          # 検査自体のテスト (欠陥を入れて、検出できることを確かめる)
 ```
 
-ファイルの構成: `check_dataproducts.py` (検査の本体) / `dp_types.py` (型の解析と比較・Avro の互換性) / `test_check_dataproducts.py` (検査自体のテスト)
+ファイルの構成: `check_dataproducts.py` (検査の本体) / `dp_types.py` (型の解析と比較・Avro の互換性) / `dp_gate.py` (リリース可否の判定) / `dp_report.py` (HTML のレポート) / `test_*.py` (検査自体のテスト)
 
 ## 検査の内容
 

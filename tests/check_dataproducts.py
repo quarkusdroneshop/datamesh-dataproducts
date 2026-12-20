@@ -55,6 +55,9 @@ AVRO_PRIMITIVES = {"null", "boolean", "int", "long", "float", "double", "bytes",
 
 errors, warnings = [], []
 CHECKED = {}          # 検査の種類ごとの、検査した数
+EVOLUTION_AS_NOTE = [False]   # True のとき、K (後方互換の違反) を、エラーにせず、注記にする (リリース可否の判定が、人の判断に回す)
+MODEL = {}            # 検査で読み取った内容 (リリース可否の判定 dp_gate.py が、使う)
+COPIES = {}           # 元の .avsc → 複製の場所 (G が、見つけたもの)
 records = []          # (重大度, 検査の種類, 場所, 内容) レポート用
 _cur = ["A"]          # いま行っている検査の種類。err / warn が、既定で使う
 
@@ -655,6 +658,7 @@ def check_copies(root, repo_root, avros):
                 continue
             n += 1
             orig_rel, orig = hit
+            COPIES.setdefault(orig_rel, []).append(where)
             if _norm_json(sc, by_name_only) == _norm_json(orig, by_name_only):
                 continue
             if isinstance(sc, dict) and str(sc.get("namespace", "")).startswith("org.apache.flink.avro.generated"):
@@ -694,7 +698,10 @@ def check_evolution(root, avros, base):
             continue
         n += 1
         for p in T.avro_compat(new, old):
-            err(rel_, f"{base} の版と、後方互換ではありません: {p}")
+            if EVOLUTION_AS_NOTE[0]:
+                records.append(("note", "K", rel_, f"{base} の版と、後方互換ではありません: {p}"))
+            else:
+                err(rel_, f"{base} の版と、後方互換ではありません: {p}")
     return n
 
 
@@ -728,11 +735,14 @@ def check_topics(kafka_tables):
 
 
 # ───────────────────────── 本体 ─────────────────────────
-def run(root, repo_root=None, base=None, strict=False, out=print, html_dir=None, self_test_log=None, site=None):
+def run(root, repo_root=None, base=None, strict=False, out=print, html_dir=None, self_test_log=None, site=None, gate=None, evolution_as_note=False):
     """検査を行う → (エラーの数, 警告の数)。html_dir を渡すと、HTML のレポート (index.html) も書く"""
     errors.clear()
     warnings.clear()
     records.clear()
+    EVOLUTION_AS_NOTE[0] = evolution_as_note
+    MODEL.clear()
+    COPIES.clear()
     root = Path(root)
     repo_root = Path(repo_root) if repo_root else root.parent
     files = lambda pat: sorted(p for p in root.rglob(pat) if ".git" not in p.relative_to(root).parts and "tests" not in p.relative_to(root).parts)  # noqa: E731
@@ -829,6 +839,7 @@ def run(root, repo_root=None, base=None, strict=False, out=print, html_dir=None,
                 warn(f, f"表 '{name}' (Avro) に対応する .avsc を、特定できません (スキーマの無い、派生のトピックなら、問題ありません)", "D")
                 continue
             fields = avro_fields[best]
+            MODEL.setdefault("table_schema", {})[(f, name.split(".")[-1])] = best
             extra = sorted(real - set(fields))
             if extra:
                 err(f, f"表 '{name}' に、スキーマ {best} に無い列があります (綴りの誤りか): {', '.join(extra)}", "D")
@@ -886,6 +897,7 @@ def run(root, repo_root=None, base=None, strict=False, out=print, html_dir=None,
     n_evo = check_evolution(root, avros, base)
     n_ice_ins = sum(1 for stmts in flink.values() for st in stmts
                     if re.match(r"\s*INSERT\s+(?:INTO|OVERWRITE)\s+[\w`]+\.", st, re.I))
+    MODEL.update(kafka_tables=list(kafka_tables), avros=avros, flink=flink, iceberg=iceberg, trino=trino)
     CHECKED.clear()
     CHECKED.update({"A": len(avros), "B": sum(map(len, flink.values())) + sum(map(len, iceberg.values())) + sum(map(len, trino.values())),
                     "C": sum(map(len, flink.values())), "D": sum(1 for k in kafka_tables), "E": n_views, "F": n_ice_ins,
@@ -911,7 +923,7 @@ def run(root, repo_root=None, base=None, strict=False, out=print, html_dir=None,
         except Exception:  # noqa: BLE001
             pass
         path = dp_report.write_html(html_dir, records=list(records), categories=CATEGORIES, checked=dict(CHECKED), root=root,
-                                    strict=strict, self_test_log=self_test_log, git_rev=rev, site=site)
+                                    strict=strict, self_test_log=self_test_log, git_rev=rev, site=site, gate=gate)
         out(f"レポート: {path}")
     return len(errors), len(warnings)
 
@@ -924,8 +936,27 @@ def main():
     ap.add_argument("--strict", action="store_true", help="警告も、エラーとして扱う")
     ap.add_argument("--html", default=None, help="HTML のレポート (index.html) を書く、出力先のディレクトリ")
     ap.add_argument("--self-test-log", default=None, help="検査自体のテストの出力 (レポートに載せる)")
+    ap.add_argument("--release-gate", default=None, metavar="DIR",
+                    help="リリース可否を判定して、DIR/release-gate.json (と、DIR/release-decision) に書く。--base が必要。"
+                         "判定の結果 (blocked など) では、終了コードを変えない (検査のエラーだけが、失敗)")
     a = ap.parse_args()
-    e, w = run(a.root, a.repo_root, a.base, a.strict, html_dir=a.html, self_test_log=a.self_test_log)
+    gate = None
+    if a.release_gate:
+        import dp_gate
+        try:
+            gate = dp_gate.evaluate(a.root, a.repo_root, a.base, a.strict)
+        except dp_gate.GateError as e:
+            # 比べられないときは、安全側 (blocked) にする。自動の Sync を、させない
+            print(f"リリース可否: 判定できません ({e}) → blocked")
+            gate = {"base": a.base, "decision": "blocked", "release_ok": False, "error": str(e), "products": {}, "auto_sync": [], "hold": [], "changed_files": 0, "checker": {}}
+        dp_gate.write_json(Path(a.release_gate) / "release-gate.json", gate)
+        (Path(a.release_gate) / "release-decision").write_text(gate["decision"], encoding="utf-8")
+        print(f"リリース可否: {gate['decision']} (自動 Sync {len(gate['auto_sync'])} / 人が判断 {len(gate['hold'])})")
+        for p, v in gate["products"].items():
+            if v["level"] != "unchanged":
+                print(f"  {v['level']:<8} {p}" + (f"  ← {v['reasons'][0][:100]}" if v["reasons"] else ""))
+    e, w = run(a.root, a.repo_root, a.base, a.strict, html_dir=a.html, self_test_log=a.self_test_log, gate=gate,
+               evolution_as_note=bool(a.release_gate))
     return 1 if (e + (w if a.strict else 0)) else 0
 
 

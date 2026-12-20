@@ -44,9 +44,47 @@
 (対象は、Flink の画面 `dataproducts-flink-console` の、そのプロダクトの INSERT。B サイトの例は、`customer_360`、`customer_events_history` など。)
 `flink_replace.py` は、同名のジョブが複数あると、何も止めずに失敗する。
 
+## リリース可否の判定 (`tests/dp_gate.py`)
+
+```bash
+python3 tests/check_dataproducts.py --strict --base origin/main --release-gate target/test-report --html target/test-report
+```
+
+git の版 (`--base`) と今の内容を比べ、**プロダクトごと**に、次のどれかを決める。結果は、`release-gate.json` と `release-decision` (全体の判定) に書く。HTML のレポートにも、表で載る。
+
+| 判定 | 意味 | ArgoCD での扱い |
+|---|---|---|
+| `unchanged` | 変更なし | Sync しない |
+| `auto` | 他に影響しない変更だけ | 品質ゲートを通れば、自動で Sync してよい |
+| `manual` | 他のプロダクト・アプリ・利用者に、影響しうる変更 | OutOfSync のまま止める。人が、差分と影響を見て、Sync する |
+| `blocked` | 検査のエラー (複製のずれ・型の不一致など) がある、または、git の版と比べられない | Sync しない。人が直す |
+
+**`manual` にする変更** (どれか 1 つでも):
+
+| 対象 | 変更 |
+|---|---|
+| Avro | 項目の削除・改名 / 型の変更 (広げる変更を含む) / null 可への変更 / enum の記号の削除・追加 / default の無い項目の追加 |
+| トピック | 書いていたトピックを書かなくなる / Avro subject の変更 |
+| Iceberg | 表・列の削除 / 列の型の変更 |
+| Trino | ビューの削除・定義の変更 (利用者の結果が、変わりうる) |
+| 配備 | Job・スクリプト (`release/`)・サイトの値 (`sites/`)・KafkaTopic の変更 / 新しいプロダクト / 削除 |
+
+**`auto` のまま通す変更**: 任意の項目 (default あり) の追加 / Iceberg の列の追加 / 新しいビュー / Flink ジョブの中身の変更 (書くトピックとスキーマは、同じ)。
+
+- **影響を受ける側**も、一覧に出す: 同じトピックを読む他のプロダクトの Flink の表、アプリ (`APP_TOPICS_CONSUMED`)、スキーマの複製 (`datamesh-console` など)、Trino の利用者。
+- 検査 K (後方互換の違反) は、`--release-gate` のとき、**エラーにしない** (注記)。人が判断して Sync できる変更を、Pipeline の失敗にしないため。判定は、`manual` になる。
+- 比べられないとき (版が無い・git が使えない) は、`blocked` にする (自動 Sync をさせない)。
+- 出力の `auto_sync` と `hold` は、Application の名前の一覧。次の `argocd-release` 相当の Task が、`auto_sync` だけを Sync し、`hold` は、OutOfSync のまま残す。
+- Pipeline `test-datamesh-dataproducts`: パラメーター `BASE` (例: `origin/main`) と `GIT_DEPTH` (その版に届く深さ。例: 50) を渡すと、判定する。結果は、Pipeline の result `release-decision`。
+
+**限界**
+- Flink ジョブの中身の変更で、出力される値の意味が変わる場合 (計算式の変更) は、検出できない (`auto` になる)。
+- Avro の型の比較は、名前つきの型の参照を解決した構造で行う。`doc`・`aliases` の変更は、無視する。
+- 利用者 (アプリ・BI) の一覧は、`APP_TOPICS_CONSUMED` の手書きの一覧に頼る。
+
 ## 今は、やっていないこと (後続の手順)
 
-1. **リリース可否の判定**: `check_dataproducts.py --base <版>` の結果 (K・H・J) と、変わったプロダクトの判定 (`--changed-from`)、`release-gate.json`、利用側の影響の一覧。
+1. **判定にもとづく Sync**: `release-gate.json` の `auto_sync` を、Application に反映する Task (アプリの `argocd-release` と同じ型)。
 2. **Iceberg の DDL と Trino のビュー**: 今は手動。Trino が OAuth2 (Keycloak) なので、投入専用のサービスアカウント (`dataproducts-deployer`) と、`trino-access-control-rules.json` の権限が要る。
 3. **Application の作成と、RBAC** (`openshift-gitops`)。`dp-common` の Application。
 4. **B・C サイトのプロダクト**。B/C から order-events を読むには、`ORDER_EVENTS_REGISTRY_URL` (asite の Registry URL。サイトごとに変わる) を、overlay に足す。
