@@ -1,0 +1,72 @@
+# データプロダクトの静的な検査 (tests/check_dataproducts.py) を実行する Pipeline。
+# クラスタにも、データプロダクト本体にも、触れない (読み取りだけ)。標準ライブラリの Python だけで動く。
+# 他のアプリの Pipeline と同じく、quarkusdroneshop-cicd に置く。共通の Task (git-clone) は、common-functions で、先に入っていること。
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: test-datamesh-dataproducts
+  namespace: quarkusdroneshop-cicd
+  labels:
+    app: datamesh-dataproducts
+    app.kubernetes.io/instance: datamesh-dataproducts
+    app.kubernetes.io/part-of: quarkusdroneshop
+spec:
+  params:
+    - name: GIT_URL
+      type: string
+      default: https://github.com/nmushino/datamesh-dataproducts
+    - name: GIT_REVISION
+      type: string
+      default: main
+      description: 検査するブランチ、タグ、またはコミット (PR のブランチを指定できる)
+    - name: STRICT
+      type: string
+      default: "true"
+      description: "true なら、警告もエラーとして扱う (--strict)"
+  results:
+    - name: check-summary
+      description: 検査の結果の、最後の 1 行
+      value: $(tasks.check-dataproducts.results.summary)
+  workspaces:
+    - name: shared-workspace
+  tasks:
+    - name: fetch-repository
+      params:
+        - {name: url, value: $(params.GIT_URL)}
+        - {name: revision, value: $(params.GIT_REVISION)}
+        - {name: deleteExisting, value: "true"}
+      taskRef: {kind: Task, name: git-clone}
+      workspaces:
+        - {name: output, workspace: shared-workspace}
+
+    - name: check-dataproducts
+      runAfter: [fetch-repository]
+      params:
+        - {name: STRICT, value: $(params.STRICT)}
+      workspaces:
+        - {name: source, workspace: shared-workspace}
+      taskSpec:
+        params:
+          - name: STRICT
+            type: string
+        workspaces:
+          - name: source
+        results:
+          - name: summary
+            description: 検査の結果の、最後の 1 行
+        steps:
+          - name: check
+            image: registry.access.redhat.com/ubi9/python-311:latest
+            workingDir: $(workspaces.source.path)
+            env:
+              - name: STRICT
+                value: $(params.STRICT)
+            script: |
+              #!/usr/bin/env bash
+              set -uo pipefail
+              args=()
+              [ "$STRICT" = "true" ] && args+=(--strict)
+              python3 -I tests/check_dataproducts.py "${args[@]}" 2>&1 | tee /tmp/check.log
+              rc=${PIPESTATUS[0]}
+              tail -1 /tmp/check.log | tr -d '\n' > "$(results.summary.path)"
+              exit "$rc"

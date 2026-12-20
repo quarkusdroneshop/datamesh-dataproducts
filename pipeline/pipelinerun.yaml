@@ -1,0 +1,23 @@
+# 手で実行するとき:  oc create -f pipeline/pipelinerun.yaml   (generateName なので、何度でも作れる)
+# 別のブランチを検査するには、GIT_REVISION を変える。
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  generateName: test-datamesh-dataproducts-
+  namespace: quarkusdroneshop-cicd
+  labels:
+    app: datamesh-dataproducts
+    tekton.dev/pipeline: test-datamesh-dataproducts
+spec:
+  pipelineRef:
+    name: test-datamesh-dataproducts
+  params:
+    - {name: GIT_REVISION, value: main}
+  workspaces:
+    - name: shared-workspace
+      volumeClaimTemplate:
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: 1Gi

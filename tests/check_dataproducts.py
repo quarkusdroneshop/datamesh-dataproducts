@@ -26,6 +26,8 @@ KNOWN_VARS = {
     "ORDER_EVENTS_TOPIC", "ORDER_EVENTS_REGISTRY_URL",
     "INVENTORY_EVENTS_TOPIC", "INVENTORY_EVENTS_REGISTRY_URL",
 }
+# 対応する .avsc を持たない、派生のトピックの表 (Flink が作り、Apicurio に subject だけを登録する)。--strict で警告にしない
+DERIVED_TABLES = {"component_stock_current"}
 SQL_START = {"CREATE", "INSERT", "SET", "USE", "DROP", "ALTER", "BEGIN", "END", "EXECUTE", "WITH", "SELECT", "RESET", "ADD"}
 AVRO_PRIMITIVES = {"null", "boolean", "int", "long", "float", "double", "bytes", "string"}
 
@@ -349,6 +351,8 @@ def main():
                 score = len(real & set(fields))
                 if score > best_score:
                     best, best_score = k, score
+            if name.split(".")[-1] in DERIVED_TABLES and (best is None or best_score < max(2, int(len(real) * 0.8))):
+                continue
             if best is None or best_score < max(2, int(len(real) * 0.8)):
                 warn(f, f"表 '{name}' (Avro) に対応する .avsc を、特定できません (スキーマの無い、派生のトピックなら、問題ありません)")
                 continue

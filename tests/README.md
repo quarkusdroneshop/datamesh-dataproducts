@@ -29,3 +29,16 @@ python3 tests/check_dataproducts.py --strict   # 警告も、エラーとして�
 
 SQL に、新しい `${変数}` を足したら、`check_dataproducts.py` の `KNOWN_VARS` にも足します。
 あわせて、投入側 (`ocpdeploy.sh` の envsubst) が、その変数を埋めることを、確認してください。
+
+## Pipeline で実行する (Tekton)
+
+`pipeline/` に、このテストを実行する Pipeline `test-datamesh-dataproducts` があります (各サイトの `quarkusdroneshop-cicd`)。
+
+```bash
+oc apply -k pipeline/                 # Pipeline を入れる (共通の git-clone Task が、先に入っていること)
+oc create -f pipeline/pipelinerun.yaml   # 実行する。別のブランチは GIT_REVISION を変える
+```
+
+- 既定は `--strict` (警告も失敗)。警告を許すときは、パラメータ `STRICT=false`。
+- 対応する `.avsc` を持たない、派生のトピックの表は、`check_dataproducts.py` の `DERIVED_TABLES` に足す。
+- 結果の最後の 1 行は、Pipeline の result `check-summary` に入る。

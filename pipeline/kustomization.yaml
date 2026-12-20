@@ -1,0 +1,5 @@
+# 適用:  oc apply -k pipeline/   (各サイトの quarkusdroneshop-cicd。PipelineRun は含まない)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - test-pipeline.yaml
