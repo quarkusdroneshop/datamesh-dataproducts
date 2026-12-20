@@ -9,15 +9,25 @@
   D. Flink の Avro シンク ⇔ Avro スキーマ: 列が、スキーマの項目と一致し、必須の項目が欠けていない
   E. Iceberg の DDL ⇔ Trino のビュー: ビューが読む表と、列が、DDL にある
   F. Flink の Iceberg シンクへの INSERT 先が、Iceberg の DDL にある
+  G. スキーマの複製のずれ: datamesh-console / アプリ (quarkusdroneshop-*) にある .avsc の複製が、元と一致する
+  H. 型の一致: Avro ⇔ Flink の Kafka 表 (名前だけでなく、型・DECIMAL の桁・ROW の中身)
+  I. Flink の INSERT: 列数が、書き込み先と同じ / SELECT の列が、読み込み元にある / 型が、書き込み先に合う
+  J. トピックのつながり: 読むトピックを書くものがある / 同じトピックの Avro subject が一致する
+  K. スキーマ進化: git の前のバージョン (--base) と比べて、Avro の後方互換を壊していない
 
-使い方:  python3 tests/check_dataproducts.py [--root <dir>] [--strict]
+使い方:  python3 tests/check_dataproducts.py [--root <dir>] [--repo-root <dir>] [--base <git ref>] [--strict]
   終了コード: 0 = 問題なし / 1 = エラーあり (--strict では、警告も、エラー扱い)
 """
 import argparse
 import json
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import dp_types as T  # noqa: E402
 
 # SQL の中で使ってよい ${変数}。投入時に envsubst で埋める (ocpdeploy.sh)。増やすときは、ここに足す
 KNOWN_VARS = {
@@ -28,6 +38,17 @@ KNOWN_VARS = {
 }
 # 対応する .avsc を持たない、派生のトピックの表 (Flink が作り、Apicurio に subject だけを登録する)。--strict で警告にしない
 DERIVED_TABLES = {"component_stock_current"}
+# トピックのつながり (J)。Flink の外 (アプリ・Debezium) が書く / 読むトピック。アプリの application.properties から調べた。
+# アプリのトピックを足したり、変えたりしたら、ここも直す (サイトごとの接頭辞 shop-asite. などは、取り除いて比べる)
+VAR_TOPICS = {"${ORDER_EVENTS_TOPIC}": "dataproduct-order-events", "${INVENTORY_EVENTS_TOPIC}": "dataproduct-inventory-events"}
+APP_TOPICS_PRODUCED = {"${ORDERS_IN_TOPIC}", "${ORDERS_UP_TOPIC}", "${EIGHTY_SIX_TOPIC}",
+                       "inventory-out", "dataproduct-component-stock-decrement"}
+APP_TOPICS_CONSUMED = {"dataproduct-sales-trends-5m", "dataproduct-sales-trends-daily",
+                       "dataproduct-assembly-lead-time-qdca10", "dataproduct-assembly-lead-time-qdca10pro",
+                       "inventory_turnover", "dataproduct-stockout-risk", "dataproduct-customer-360",
+                       "dataproduct-component-stock-quantity", "dataproduct-assembly-dispatch",
+                       "dataproduct-assembly-order-work"}
+SKIP_DIRS = {"node_modules", "target", ".git", "tests", "build", "dist", "coverage", "__pycache__"}
 SQL_START = {"CREATE", "INSERT", "SET", "USE", "DROP", "ALTER", "BEGIN", "END", "EXECUTE", "WITH", "SELECT", "RESET", "ADD"}
 AVRO_PRIMITIVES = {"null", "boolean", "int", "long", "float", "double", "bytes", "string"}
 
@@ -269,14 +290,379 @@ def parse_create_table(stmt):
     return name, cols, opts
 
 
+# ───────────────────────── 型つきの列 / INSERT の解析 ─────────────────────────
+def typed_cols(stmt, dialect):
+    """CREATE TABLE → (表名, [(列名, 型の木 or None, 計算列/メタデータか)])。CREATE TABLE でなければ None"""
+    m = re.match(r"\s*CREATE\s+(?:TEMPORARY\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([\w.`]+)\s*\(", stmt, re.I)
+    if not m:
+        return None
+    i, depth = m.end(), 1
+    while i < len(stmt) and depth:
+        depth += {"(": 1, ")": -1}.get(stmt[i], 0)
+        i += 1
+    cols = []
+    for item in split_top(stmt[m.end():i - 1]):
+        first = re.match(r"`?([A-Za-z_]\w*)`?\s*(.*)", item, re.S)
+        if not first or first.group(1).upper() in ("WATERMARK", "PRIMARY", "CONSTRAINT", "UNIQUE"):
+            continue
+        rest = first.group(2).strip()
+        computed = rest.upper().startswith("AS ") or bool(re.search(r"\bMETADATA\b", rest, re.I))
+        text = re.split(r"\s+(?:NOT\s+NULL|NULL|METADATA|COMMENT|PRIMARY|AS)\b", rest, maxsplit=1, flags=re.I)[0]
+        cols.append((first.group(1), None if computed else T.parse_type(text, dialect), computed))
+    return m.group(1).replace("`", "").split(".")[-1], cols
+
+
+def split_paren(s):
+    """かっこの外の , で分ける (SELECT の列用。< > は、比較演算子なので、数えない)"""
+    out, depth, cur, q = [], 0, [], None
+    for c in s:
+        if q:
+            cur.append(c)
+            q = None if c == q else q
+            continue
+        if c in ("'", '"', "`"):
+            q = c; cur.append(c); continue
+        depth += {"(": 1, ")": -1}.get(c, 0)
+        if c == "," and depth == 0:
+            out.append("".join(cur).strip()); cur = []
+        else:
+            cur.append(c)
+    if "".join(cur).strip():
+        out.append("".join(cur).strip())
+    return out
+
+
+def parse_insert(stmt):
+    """INSERT INTO t SELECT ... FROM ... → {target, items, from} (SELECT * / DISTINCT は None)"""
+    m = re.match(r"\s*INSERT\s+(?:INTO|OVERWRITE)\s+([\w.`]+)\s+SELECT\b", stmt, re.I)
+    if not m:
+        return None
+    rest = stmt[m.end():]
+    depth, q, at = 0, None, None
+    for i, c in enumerate(rest):
+        if q:
+            q = None if c == q else q
+        elif c in ("'", '"', "`"):
+            q = c
+        elif c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+        elif depth == 0 and rest[i:i + 4].upper() == "FROM" and (i == 0 or not (rest[i - 1].isalnum() or rest[i - 1] == "_")) \
+                and (i + 4 >= len(rest) or not (rest[i + 4].isalnum() or rest[i + 4] == "_")):
+            at = i
+            break
+    sel, frm = (rest[:at], rest[at + 4:]) if at is not None else (rest, "")
+    if sel.strip().startswith("*") or re.match(r"\s*DISTINCT\b", sel, re.I):
+        return None
+    return {"target": m.group(1).replace("`", ""), "items": split_paren(sel), "from": frm}
+
+
+_AFTER_TABLE = {"WHERE", "GROUP", "JOIN", "LEFT", "RIGHT", "INNER", "FULL", "CROSS", "ORDER", "LIMIT", "HAVING", "ON", "UNION"}
+
+
+def source_of(frm):
+    """FROM の先 → (表名, 別名, ウィンドウか)。1 つの表を読むときだけ。JOIN・サブクエリは None"""
+    ft = frm.strip()
+    if re.search(r"\bJOIN\b", ft, re.I):
+        return None
+    m = re.match(r"TABLE\s*\(\s*TUMBLE\s*\(\s*TABLE\s+([A-Za-z_]\w*)", ft, re.I)
+    if m:
+        return m.group(1), None, True
+    if ft.startswith("(") or not ft:
+        return None
+    m = re.match(r"([A-Za-z_][\w.`]*)(?:\s+(?:AS\s+)?([A-Za-z_]\w*))?", ft, re.I)
+    if not m:
+        return None
+    alias = m.group(2)
+    if alias and alias.upper() in _AFTER_TABLE:
+        alias = None
+    return m.group(1).replace("`", ""), alias, False
+
+
+def _balanced(s):
+    d = 0
+    for c in s:
+        d += {"(": 1, ")": -1}.get(c, 0)
+        if d < 0:
+            return False
+    return d == 0
+
+
+def split_alias(item):
+    """'expr AS alias' → (expr, alias or None)"""
+    m = re.match(r"(.*\S)\s+AS\s+([A-Za-z_]\w*)\s*$", item, re.I | re.S)
+    if m and _balanced(m.group(1)):
+        return m.group(1), m.group(2)
+    return item, None
+
+
+_PATH = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*$")
+
+
+def resolve_expr(e, cols, quals, windowed):
+    """SELECT の式の型。分からないときは None"""
+    e = e.strip()
+    m = re.match(r"CAST\s*\((.*)\bAS\s+([A-Za-z_]+(?:\s*\(\s*\d+\s*(?:,\s*\d+\s*)?\))?(?:\s+WITH\s+LOCAL\s+TIME\s+ZONE)?)\s*\)$", e, re.I | re.S)
+    if m and _balanced(m.group(1)):
+        return T.parse_type(m.group(2), "flink")
+    if re.fullmatch(r"'(?:[^']|'')*'", e):
+        return ("STRING",)
+    if e.upper() in ("TRUE", "FALSE"):
+        return ("BOOLEAN",)
+    if re.fullmatch(r"COUNT\s*\(.*\)", e, re.I | re.S) and _balanced(e[e.index("(") + 1:-1]):
+        return ("BIGINT",)
+    if re.fullmatch(r"(?:MD5|UUID)\s*\(.*\)", e, re.I | re.S) and _balanced(e[e.index("(") + 1:-1]):
+        return ("STRING",)
+    m = re.fullmatch(r"(?:MAX|MIN|LAST_VALUE|FIRST_VALUE)\s*\((.*)\)", e, re.I | re.S)
+    if m and _balanced(m.group(1)):
+        return resolve_expr(m.group(1), cols, quals, windowed)
+    if _PATH.match(e):
+        parts = e.split(".")
+        if len(parts) > 1 and parts[0] in quals:
+            parts = parts[1:]
+        if windowed and len(parts) == 1 and parts[0] in ("window_start", "window_end", "window_time"):
+            return ("TIMESTAMP", 3)
+        t = cols.get(parts[0])
+        for p in parts[1:]:
+            if not t or t[0] != "ROW":
+                return None
+            t = dict(t[1]).get(p)
+        return t
+    return None
+
+
+_SQL_WORDS = {"TRUE", "FALSE", "NULL", "CURRENT_TIMESTAMP", "CURRENT_DATE", "CURRENT_TIME", "LOCALTIMESTAMP", "LOCALTIME", "UNKNOWN"}
+
+
+def _canon(n):
+    """camelCase と snake_case の違いを、無視する (itemId と item_id は、同じ列と見なす)"""
+    return n.replace("_", "").lower()
+
+
+_NUM_RANK = {"TINYINT": 1, "SMALLINT": 2, "INT": 3, "BIGINT": 4, "FLOAT": 5, "DOUBLE": 6}
+
+
+def insert_diff(src, dst, path):
+    """INSERT の型の食い違い。数値の拡大 (INT → BIGINT など) と、時刻の精度の違いは、許す (警告)"""
+    if src[0] in _NUM_RANK and dst[0] in _NUM_RANK and _NUM_RANK[src[0]] <= _NUM_RANK[dst[0]]:
+        return []
+    if src[0] == "DECIMAL" and dst[0] == "DECIMAL":
+        return [("warn", f"{path}: DECIMAL の桁が違います ({T.show(src)} → {T.show(dst)})")] if src != dst else []
+    return T.type_diff(src, dst, path, ts_precision_is_error=False)
+
+
+def check_inserts(flink, file_tables, ice_tables):
+    for f, stmts in flink.items():
+        tabs = file_tables[f]
+        for s in stmts:
+            ins = parse_insert(s)
+            if not ins:
+                continue
+            tgt_full = ins["target"]
+            short = tgt_full.split(".")[-1]
+            if "." in tgt_full:
+                tcols = ice_tables.get(short, (None, None, None))[2]
+            else:
+                tcols = tabs.get(short)
+            if tcols is None:
+                continue  # 書き込み先が見つからない (C/F で、別に報告する)
+            if any(c for _, _, c in tcols):
+                targets = None  # メタデータ列があるときは、列数を比べない
+            else:
+                targets = tcols
+            items = ins["items"]
+            if targets is not None and len(items) != len(targets):
+                err(f, f"INSERT INTO {tgt_full}: SELECT の列が {len(items)} 個、書き込み先の列が {len(targets)} 個です (位置で対応づくので、ずれます)")
+                continue
+            src = source_of(ins["from"])
+            scols, snames, quals, windowed = None, set(), set(), False
+            if src and "." not in src[0] and tabs.get(src[0]) is not None:
+                scols = {n: t for n, t, comp in tabs[src[0]] if t is not None}
+                snames = {n for n, _, _ in tabs[src[0]]}
+                quals = {src[0]} | ({src[1]} if src[1] else set())
+                windowed = src[2]
+            for k, item in enumerate(items):
+                expr, alias = split_alias(item)
+                if scols is not None and _PATH.match(expr.strip()) and expr.strip().upper() not in _SQL_WORDS:
+                    parts = expr.strip().split(".")
+                    if len(parts) > 1 and parts[0] in quals:
+                        parts = parts[1:]
+                    if parts[0] not in snames and not (windowed and parts[0] in ("window_start", "window_end", "window_time")):
+                        err(f, f"INSERT INTO {tgt_full}: 列 '{expr.strip()}' が、読み込み元の表 '{src[0]}' にありません")
+                        continue
+                if targets is None:
+                    continue
+                tname, ttype, _ = targets[k]
+                nm = alias or (expr.strip().split(".")[-1] if _PATH.match(expr.strip()) else None)
+                if nm and _canon(nm) != _canon(tname):
+                    others = [j for j, (tn, _, _) in enumerate(targets) if j != k and _canon(tn) == _canon(nm)]
+                    if others:  # 名前が、別の位置の列と一致する = 並べ順の誤り (単なる名前の違いは、よくあるので、警告しない)
+                        warn(f, f"INSERT INTO {tgt_full}: {k + 1} 番目の列 '{nm}' は、書き込み先の {others[0] + 1} 番目の列 '{targets[others[0]][0]}' の名前です (位置で対応づくので、並べ順の誤りかもしれません)")
+                if scols is not None and ttype is not None:
+                    st = resolve_expr(expr, scols, quals, windowed)
+                    if st is not None:
+                        for sev, msg in insert_diff(st, ttype, f"INSERT INTO {tgt_full}: {k + 1} 番目の列 '{tname}'"):
+                            (err if sev == "error" else warn)(f, msg)
+
+
+# ───────────────────────── 複製 / 進化 / トピック ─────────────────────────
+def _norm_json(t, drop_top=False):
+    def go(x, top=False):
+        if isinstance(x, dict):
+            return {k: go(v) for k, v in x.items() if k not in ("doc", "aliases") and not (top and drop_top and k in ("name", "namespace"))}
+        if isinstance(x, list):
+            return [go(v) for v in x]
+        return x
+    return go(t, True)
+
+
+def _full_name(s):
+    if not isinstance(s, dict) or not s.get("name"):
+        return None
+    nm = s["name"]
+    if "." in nm:
+        return nm
+    return f"{s['namespace']}.{nm}" if s.get("namespace") else None
+
+
+def _field_names(schema):
+    """record の項目名を、入れ子も含めて、'a.b' の形で集める"""
+    out = []
+
+    def go(t, prefix, seen=()):
+        if isinstance(t, list):
+            for x in t:
+                go(x, prefix, seen)
+        elif isinstance(t, dict):
+            if t.get("type") in ("record", "error"):
+                for f in t.get("fields", []):
+                    nm = f"{prefix}.{f['name']}" if prefix else f["name"]
+                    out.append(nm)
+                    go(f.get("type"), nm, seen)
+            elif t.get("type") == "array":
+                go(t.get("items"), prefix, seen)
+            elif t.get("type") == "map":
+                go(t.get("values"), prefix, seen)
+            elif isinstance(t.get("type"), (dict, list)):
+                go(t["type"], prefix, seen)
+    go(schema, "")
+    return sorted(out)
+
+
+def check_copies(root, repo_root, avros):
+    """G. datamesh-console / アプリにある .avsc の複製が、元と一致するか"""
+    by_full, by_base = {}, {}
+    for rel_, sc in avros.items():
+        fn = _full_name(sc)
+        if fn:
+            by_full[fn] = (rel_, sc)
+        by_base[Path(rel_).name] = (rel_, sc)
+    root_res = root.resolve()
+    n = 0
+    for d, dirs, fs in os.walk(repo_root):
+        dirs[:] = [x for x in dirs if x not in SKIP_DIRS]
+        if Path(d).resolve() == root_res or root_res in Path(d).resolve().parents:
+            dirs[:] = []
+            continue
+        for fn in fs:
+            if not fn.endswith(".avsc"):
+                continue
+            p = Path(d) / fn
+            where = str(p.relative_to(repo_root))
+            try:
+                sc = json.loads(p.read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001
+                continue
+            full = _full_name(sc)
+            hit = by_full.get(full) if full else None
+            by_name_only = False
+            if not hit and fn in by_base:
+                hit, by_name_only = by_base[fn], True
+            if not hit:
+                continue
+            n += 1
+            orig_rel, orig = hit
+            if _norm_json(sc, by_name_only) == _norm_json(orig, by_name_only):
+                continue
+            if isinstance(sc, dict) and str(sc.get("namespace", "")).startswith("org.apache.flink.avro.generated"):
+                # Flink が、表の定義から自動生成したスキーマ (すべて nullable、enum は string)。項目名の構造だけを比べる
+                da = _field_names(sc)
+                db = _field_names(orig)
+                if da != db:
+                    only = sorted(set(da) ^ set(db))
+                    (warn if "eval" in p.parts else err)(where, f"元 ({orig_rel}) と、項目の構成が違います: {', '.join(only[:6])}")
+                continue
+            ta = T.avro_tree(sc, T.collect_named(sc))
+            tb = T.avro_tree(orig, T.collect_named(orig))
+            diffs = [m for sv, m in T.type_diff(ta, tb) if sv == "error"] or ["型は同じです。default・logicalType などの JSON が違います"]
+            report = warn if ("eval" in p.parts) else err
+            report(where, f"元 ({orig_rel}) と、内容が違います: {'; '.join(diffs[:3])}")
+    return n
+
+
+def check_evolution(root, avros, base):
+    """K. git の base と比べた、Avro の後方互換。base が None のときは、何もしない"""
+    if not base:
+        return 0
+    n = 0
+    for rel_, new in avros.items():
+        try:
+            old_text = subprocess.run(["git", "-C", str(root), "show", f"{base}:./{rel_}"], capture_output=True, text=True, timeout=30)
+        except Exception:  # noqa: BLE001
+            warn("git", "git を実行できないため、スキーマ進化の検査を省略しました")
+            return n
+        if old_text.returncode != 0:
+            continue  # 新しいファイル (比べる相手がない)
+        try:
+            old = json.loads(old_text.stdout)
+        except Exception:  # noqa: BLE001
+            continue
+        if _norm_json(old) == _norm_json(new):
+            continue
+        n += 1
+        for p in T.avro_compat(new, old):
+            err(rel_, f"{base} の版と、後方互換ではありません: {p}")
+    return n
+
+
+def _strip_prefix(topic):
+    return re.sub(r"^shop-[a-z0-9]+\.", "", topic)
+
+
+def check_topics(kafka_tables):
+    """J. kafka_tables: [(file, 表名, topic, subject, 書き込む側か, 派生か)]"""
+    produced = {VAR_TOPICS.get(t, t) for _, _, t, _, sink, _ in kafka_tables if sink}
+    produced |= {VAR_TOPICS.get(t, t) for t in APP_TOPICS_PRODUCED}
+    consumed = {VAR_TOPICS.get(t, t) for _, _, t, _, sink, _ in kafka_tables if not sink} | APP_TOPICS_CONSUMED
+    subjects, writers = {}, {}
+    for f, name, topic, subject, sink, derived in kafka_tables:
+        key = VAR_TOPICS.get(topic, topic)
+        if not sink and key not in produced:
+            err(f, f"表 '{name}' が読むトピック '{topic}' を、書くものがありません (Flink のシンクにも、アプリの一覧 APP_TOPICS_PRODUCED にもない。typo か、一覧の更新漏れ)")
+        if sink and key not in consumed and not derived:
+            warn(f, f"表 '{name}' が書くトピック '{topic}' を、読むものがありません (Flink にも、アプリの一覧 APP_TOPICS_CONSUMED にもない)")
+        if subject:
+            subjects.setdefault(key, {}).setdefault(subject, []).append(f"{f}:{name}")
+        if sink:
+            writers.setdefault(key, set()).add(f.split("/")[0])
+    for key, subs in subjects.items():
+        if len(subs) > 1:
+            desc = " / ".join(f"{s} ({', '.join(v[:2])})" for s, v in subs.items())
+            err("topics", f"トピック '{key}' の Avro subject が、表によって違います: {desc} (書き手と読み手で、スキーマが引けなくなる)")
+    for key, prods in writers.items():
+        if len(prods) > 1:
+            warn("topics", f"トピック '{key}' を、複数のプロダクトが書いています: {', '.join(sorted(prods))}")
+
+
 # ───────────────────────── 本体 ─────────────────────────
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--root", default=str(Path(__file__).resolve().parent.parent))
-    ap.add_argument("--strict", action="store_true", help="警告も、エラーとして扱う")
-    a = ap.parse_args()
-    root = Path(a.root)
-    files = lambda pat: sorted(p for p in root.rglob(pat) if ".git" not in p.parts and "tests" not in p.parts)  # noqa: E731
+def run(root, repo_root=None, base=None, strict=False, out=print):
+    """検査を行う → (エラーの数, 警告の数)"""
+    errors.clear()
+    warnings.clear()
+    root = Path(root)
+    repo_root = Path(repo_root) if repo_root else root.parent
+    files = lambda pat: sorted(p for p in root.rglob(pat) if ".git" not in p.relative_to(root).parts and "tests" not in p.relative_to(root).parts)  # noqa: E731
     rel = lambda p: str(p.relative_to(root))  # noqa: E731
 
     # A. Avro
@@ -301,20 +687,27 @@ def main():
         for s in stmts:
             t = parse_create_table(s)
             if t:
-                ice_tables[t[0].split(".")[-1]] = ([c for c, _ in t[1]], f)
+                tc = typed_cols(s, "trino")
+                ice_tables[t[0].split(".")[-1]] = ([c for c, _ in t[1]], f, tc[1] if tc else None)
     if not ice_tables:
         err("iceberg/", "Iceberg の表が、1 つも見つかりません")
 
     # C/D/F. Flink
     avro_fields = {k: avro_top_fields(v) for k, v in avros.items()}
+    file_tables, kafka_tables, n_types = {}, [], 0
     for f, stmts in flink.items():
         tables, cols_of, kafka_avro = set(), {}, []
+        typed = {}
         for s in stmts:
             t = parse_create_table(s)
             if t:
                 tables.add(t[0].split(".")[-1]); cols_of[t[0].split(".")[-1]] = t
+                tc = typed_cols(s, "flink")
+                if tc:
+                    typed[tc[0]] = tc[1]
                 if "avro" in t[2].get("value.format", "") or "avro" in t[2].get("format", ""):
                     kafka_avro.append(t)
+        file_tables[f] = typed
         for s in stmts:
             vm = re.match(r"\s*CREATE\s+(?:TEMPORARY\s+)?VIEW\s+(?:IF\s+NOT\s+EXISTS\s+)?([\w`]+)", s, re.I)
             if vm:
@@ -323,6 +716,9 @@ def main():
         for s in stmts:
             for tgt in re.findall(r"\bINSERT\s+(?:INTO|OVERWRITE)\s+([\w.`]+)", s, re.I):
                 inserted.add(tgt.replace("`", "").split(".")[-1])
+        for nm, (name_, cols_, opts_) in cols_of.items():
+            if opts_.get("connector", "") in ("kafka", "upsert-kafka") and opts_.get("topic"):
+                kafka_tables.append((f, nm, opts_["topic"], opts_.get("value.avro-confluent.subject"), nm in inserted, nm in DERIVED_TABLES))
         for s in stmts:
             cte = set(re.findall(r"\bWITH\s+(\w+)\s+AS\b|,\s*(\w+)\s+AS\s*\(", s, re.I))
             cte = {x for pair in cte for x in pair if x}
@@ -343,7 +739,7 @@ def main():
                 if "." in nm or nm in tables or nm in cte or nm.upper() in ("TABLE", "UNNEST", "LATERAL"):
                     continue
                 err(f, f"FROM/JOIN の '{nm}' が、このファイルで CREATE TABLE されていません")
-        # D. Avro シンク / ソース ⇔ スキーマ
+        # D/H. Avro シンク / ソース ⇔ スキーマ (名前と、型)
         for name, cols, opts in kafka_avro:
             real = {c for c, is_meta in cols if not is_meta}
             best, best_score = None, -1
@@ -364,6 +760,20 @@ def main():
                 missing = sorted(k for k, req in fields.items() if req and k not in real)
                 if missing:
                     err(f, f"シンク '{name}' に、スキーマ {best} の必須の項目が足りません: {', '.join(missing)}")
+            # H. 型
+            sc = avros[best]
+            atree = T.avro_tree(sc, T.collect_named(sc))
+            afields = dict(atree[1]) if atree[0] == "ROW" else {}
+            for cname, ctype, comp in typed.get(name.split(".")[-1], []):
+                if comp or ctype is None or cname not in afields:
+                    continue
+                n_types += 1
+                is_sink = name.split(".")[-1] in inserted
+                for sev, msg in T.type_diff(afields[cname], ctype, f"表 '{name}' の列 '{cname}' (スキーマ {best})", a_extra_ok=not is_sink):
+                    (err if sev == "error" else warn)(f, msg)
+
+    # I. INSERT の列数・列・型
+    check_inserts(flink, file_tables, ice_tables)
 
     # E. Trino のビュー ⇔ Iceberg の DDL
     for f, stmts in trino.items():
@@ -381,17 +791,36 @@ def main():
                     if m and m.group(1) not in ice_tables[src[0]][0]:
                         err(f, f"ビューの列 '{m.group(1)}' が、表 {src[0]} ({ice_tables[src[0]][1]}) にありません")
 
-    # 結果
+    # J. トピックのつながり
+    check_topics(kafka_tables)
+    # G. スキーマの複製
+    n_copies = check_copies(root, repo_root, avros) if repo_root.exists() else 0
+    # K. スキーマ進化
+    n_evo = check_evolution(root, avros, base)
+
     n = (len(avros), sum(map(len, flink.values())), sum(map(len, iceberg.values())), sum(map(len, trino.values())))
-    print(f"検査した数: Avro {n[0]} / Flink の文 {n[1]} (ファイル {len(flink)}) / "
-          f"Iceberg の文 {n[2]} (ファイル {len(iceberg)}) / Trino の文 {n[3]} (ファイル {len(trino)})")
+    out(f"検査した数: Avro {n[0]} / Flink の文 {n[1]} (ファイル {len(flink)}) / "
+        f"Iceberg の文 {n[2]} (ファイル {len(iceberg)}) / Trino の文 {n[3]} (ファイル {len(trino)})")
+    out(f"            列の型 {n_types} / Kafka の表 {len(kafka_tables)} / スキーマの複製 {n_copies} / 変更のあったスキーマ {n_evo}"
+        + ("" if base else " (--base が無いので、進化の検査は省略)"))
     for w in warnings:
-        print(f"WARN  {w}")
+        out(f"WARN  {w}")
     for e in errors:
-        print(f"ERROR {e}")
-    bad = len(errors) + (len(warnings) if a.strict else 0)
-    print(f"結果: エラー {len(errors)} 件 / 警告 {len(warnings)} 件 -> {'NG' if bad else 'OK'}")
-    return 1 if bad else 0
+        out(f"ERROR {e}")
+    bad = len(errors) + (len(warnings) if strict else 0)
+    out(f"結果: エラー {len(errors)} 件 / 警告 {len(warnings)} 件 -> {'NG' if bad else 'OK'}")
+    return len(errors), len(warnings)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--root", default=str(Path(__file__).resolve().parent.parent))
+    ap.add_argument("--repo-root", default=None, help="複製 (datamesh-console・アプリ) を探す、上位のディレクトリ。省略時は、--root の 1 つ上")
+    ap.add_argument("--base", default=None, help="スキーマ進化の比較元の git の版 (例: HEAD, origin/main)。省略すると、進化の検査はしない")
+    ap.add_argument("--strict", action="store_true", help="警告も、エラーとして扱う")
+    a = ap.parse_args()
+    e, w = run(a.root, a.repo_root, a.base, a.strict)
+    return 1 if (e + (w if a.strict else 0)) else 0
 
 
 if __name__ == "__main__":

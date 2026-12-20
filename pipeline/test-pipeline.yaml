@@ -23,6 +23,14 @@ spec:
       type: string
       default: "true"
       description: "true なら、警告もエラーとして扱う (--strict)"
+    - name: BASE
+      type: string
+      default: ""
+      description: "スキーマ進化 (後方互換) の比較元の git の版 (例: HEAD~1)。空なら、進化の検査はしない。使うときは、GIT_DEPTH を 2 以上にする"
+    - name: GIT_DEPTH
+      type: string
+      default: "1"
+      description: "git clone の深さ。BASE で履歴の版と比べるときは、2 以上にする"
   results:
     - name: check-summary
       description: 検査の結果の、最後の 1 行
@@ -35,6 +43,7 @@ spec:
         - {name: url, value: $(params.GIT_URL)}
         - {name: revision, value: $(params.GIT_REVISION)}
         - {name: deleteExisting, value: "true"}
+        - {name: depth, value: $(params.GIT_DEPTH)}
       taskRef: {kind: Task, name: git-clone}
       workspaces:
         - {name: output, workspace: shared-workspace}
@@ -43,11 +52,14 @@ spec:
       runAfter: [fetch-repository]
       params:
         - {name: STRICT, value: $(params.STRICT)}
+        - {name: BASE, value: $(params.BASE)}
       workspaces:
         - {name: source, workspace: shared-workspace}
       taskSpec:
         params:
           - name: STRICT
+            type: string
+          - name: BASE
             type: string
         workspaces:
           - name: source
@@ -61,11 +73,18 @@ spec:
             env:
               - name: STRICT
                 value: $(params.STRICT)
+              - name: BASE
+                value: $(params.BASE)
             script: |
               #!/usr/bin/env bash
               set -uo pipefail
+              # 1. 検査自体のテスト (欠陥を入れて、検出できることを確かめる)。失敗したら、検査を信用できないので、ここで止める
+              python3 -I -m unittest discover -s tests 2>&1 | tail -15 || exit 1
+              [ "${PIPESTATUS[0]}" -eq 0 ] || { echo "検査自体のテストが、失敗しました"; exit 1; }
+              # 2. データプロダクトの検査
               args=()
               [ "$STRICT" = "true" ] && args+=(--strict)
+              [ -n "$BASE" ] && args+=(--base "$BASE")
               python3 -I tests/check_dataproducts.py "${args[@]}" 2>&1 | tee /tmp/check.log
               rc=${PIPESTATUS[0]}
               tail -1 /tmp/check.log | tr -d '\n' > "$(results.summary.path)"

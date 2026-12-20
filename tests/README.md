@@ -5,7 +5,11 @@
 ```bash
 python3 tests/check_dataproducts.py            # 問題があれば、終了コード 1
 python3 tests/check_dataproducts.py --strict   # 警告も、エラーとして扱う
+python3 tests/check_dataproducts.py --base HEAD~1   # 前のコミットと比べて、スキーマの後方互換も検査する
+python3 -m unittest discover -s tests          # 検査自体のテスト (欠陥を入れて、検出できることを確かめる)
 ```
+
+ファイルの構成: `check_dataproducts.py` (検査の本体) / `dp_types.py` (型の解析と比較・Avro の互換性) / `test_check_dataproducts.py` (検査自体のテスト)
 
 ## 検査の内容
 
@@ -17,12 +21,36 @@ python3 tests/check_dataproducts.py --strict   # 警告も、エラーとして�
 | D | Flink の Avro の表 ⇔ スキーマ: 列がスキーマの項目と一致する。書き込む側 (シンク) は、必須の項目が欠けていない |
 | E | Iceberg の DDL ⇔ Trino のビュー: ビューが読む表と列が、DDL にある |
 | F | Flink から Iceberg への `INSERT` 先が、Iceberg の DDL にある |
+| G | スキーマの複製のずれ: `datamesh-console/schemas/` とアプリ (`quarkusdroneshop-*`) の `.avsc` が、元 (`dataproduct-*/schema/`) と一致する。Flink が自動生成したスキーマ (`org.apache.flink.avro.generated`) は、項目名の構造だけを比べる。`eval/` の下は、警告 |
+| H | 型の一致: Avro ⇔ Flink の Kafka の表を、名前だけでなく、型 (`BIGINT` と `INT`、`DECIMAL` の桁、`TIMESTAMP` の精度、`ROW` の中身) で比べる。読む側の `ROW` は、Avro より項目が少なくてよい。書く側 (シンク) は、少ないとエラー |
+| I | Flink の `INSERT`: `SELECT` の列数が、書き込み先と同じ。`SELECT` の列が、読み込み元にある。型が、書き込み先に合う (数値の拡大は、許す。時刻の精度の違いは、警告)。名前が別の列と入れ替わっていると、警告 |
+| J | トピックのつながり: 読むトピックを、書くもの (Flink のシンク、またはアプリ) がある。同じトピックの Avro subject が、表の間で一致する。書かれるのに読まれないトピックと、複数のプロダクトが書くトピックは、警告 |
+| K | スキーマ進化: `--base` の git の版と比べて、Avro が後方互換 (新しいスキーマが、古いデータを読める) を保つ。新しい項目に default がない、型が読み書きできない、enum の記号の削除、`record` 名の変更を検出する |
+
+## アプリのトピックの一覧を直すとき (J)
+
+Flink の外 (アプリ・Debezium) が書く / 読むトピックは、`check_dataproducts.py` の `APP_TOPICS_PRODUCED` / `APP_TOPICS_CONSUMED` に書いてあります。
+アプリの `application.properties` のトピックを足したり、変えたりしたら、ここも直します (`shop-asite.` などの接頭辞は、書かない)。
+`${ORDER_EVENTS_TOPIC}` のように、サイトで値が変わるものは、`VAR_TOPICS` で、論理的なトピックに対応づけます。
+
+## スキーマ進化 (K) の使い方
+
+`--base` に、比べる相手の git の版を渡します (例: `HEAD~1`、`origin/main`)。省略すると、進化の検査はしません。
+Pipeline では、パラメーター `BASE` と `GIT_DEPTH` で渡します (浅い clone には、比べる版が無いので、`GIT_DEPTH` を、2 以上にします)。
+
+## 検査自体のテスト
+
+`test_check_dataproducts.py` は、実際のデータプロダクトを、一時のディレクトリに複製して、欠陥を 1 つずつ入れ、検査が止めることを確かめます (変異テスト)。
+何も入れない状態が、エラー 0・警告 0 で通ること (誤検出が無いこと) も、確かめます。
+検査を直したら、このテストを通してください。新しい検査を足したら、対応する欠陥のテストも足します。
+複製 (`datamesh-console` など) や `git` が無い環境では、該当のテストは、飛ばされます。
 
 ## 検査しないこと (実機が必要)
 
 - Flink ジョブが、実際に起動し、Kafka から読み、Iceberg に書くか
 - Trino のビューが、実際に結果を返すか
-- Apicurio に登録済みのスキーマとの互換性 (`BACKWARD`)
+- Apicurio に登録済みのスキーマとの互換性 (`BACKWARD`)。git の前の版との比較 (K) は、できる
+- サイトごとに値が変わる変数 (`ORDER_EVENTS_TOPIC` など) の、サイトごとの解決 (今は、リポジトリ全体を、1 つの構成として検査する)
 - SQL の厳密な構文 (Flink SQL と Trino SQL の文法の検査ではなく、構造の検査です)
 
 ## 変数を足すとき
