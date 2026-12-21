@@ -220,6 +220,71 @@ class TestEvaluate(Base):
         self.assertEqual(self.level(r, "dataproduct-order-events"), "manual")
         self.assertEqual(self.level(r, self.C360), "unchanged", "ArgoCD 化していないプロダクトは、巻き込まない")
 
+    # ---- サイトを指定したとき (--site): そのサイトに配備するプロダクトだけが、判定と、止める条件の対象 ----
+    def site_gate(self, site):
+        return G.evaluate(self.t.root, self.t.tmp, "HEAD", True, site)
+
+    def add_bsite(self):
+        shutil.copytree(self.t.root / "sites/asite/order-events", self.t.root / "sites/bsite/order-events")
+
+    def test_site_ignores_errors_of_products_not_in_that_site(self):
+        self.t.edit(f"{self.C360}/flink/customer-360-job.sql", "${KAFKA_BOOTSTRAP_URLS}", "${KAFKA_URL}")
+        r = self.site_gate("asite")
+        self.assertNotIn(self.C360, r["products"], "A サイトに配備していないプロダクトは、判定に入れない")
+        self.assertIn(self.C360, r["other_site_products"])
+        self.assertEqual(r["decision"], "unchanged")
+        self.assertEqual(self.gate()["decision"], "blocked", "サイトを指定しなければ、今までどおり、止める")
+
+    def test_site_still_blocks_on_its_own_product(self):
+        self.t.edit("dataproduct-order-events/flink/orders-events-job.sql", "${KAFKA_BOOTSTRAP_URLS}", "${KAFKA_URL}")
+        r = self.site_gate("asite")
+        self.assertEqual(self.level(r, "dataproduct-order-events"), "blocked")
+
+    def test_site_without_products_is_unchanged(self):
+        self.edit_root("sites/asite/order-events/kustomization.yaml", "ORDERS_IN_TOPIC=orders-in", "ORDERS_IN_TOPIC=orders-in2")
+        r = self.site_gate("bsite")
+        self.assertEqual(r["products"], {})
+        self.assertEqual(r["decision"], "unchanged")
+        self.assertEqual(r["hold"], [])
+
+    def test_other_site_values_do_not_affect_this_site(self):
+        self.add_bsite()
+        self._git("add", ".")
+        self._git("commit", "-q", "-m", "bsite")
+        self.edit_root("sites/bsite/order-events/kustomization.yaml", "ORDERS_IN_TOPIC=orders-in", "ORDERS_IN_TOPIC=orders-in2")
+        a = self.site_gate("asite")
+        self.assertEqual(self.level(a, "dataproduct-order-events"), "unchanged")
+        self.assertEqual(a["hold"], [])
+        b = self.site_gate("bsite")
+        self.assertEqual(self.level(b, "dataproduct-order-events"), "manual")
+        self.assertEqual(b["hold"], ["dp-bsite-order-events"])
+        self.assertEqual(self.gate()["hold"], ["dp-asite-order-events", "dp-bsite-order-events"], "サイトを指定しないと、B だけの変更でも、A の Application まで止まる (今までの動き)")
+
+    def test_site_applications_only_that_site(self):
+        self.add_bsite()
+        self.edit_root("dataproduct-order-events/flink/orders-events-job.sql", "SET 'pipeline.name'", "-- c\nSET 'pipeline.name'")
+        self.assertEqual(self.site_gate("asite")["products"]["dataproduct-order-events"]["applications"], ["dp-asite-order-events"])
+
+    def test_blocks_site_rules(self):
+        keep = {"dataproduct-order-events"}
+        self.assertTrue(G.blocks_site("dataproduct-order-events/flink/x.sql", keep))
+        self.assertFalse(G.blocks_site("dataproduct-customer-360/flink/x.sql", keep))
+        for common in ("topics", "iceberg/", "git", "release/base/x", "sites/asite/x", "datamesh-console/schemas/x.avsc"):
+            self.assertTrue(G.blocks_site(common, keep), common)
+
+    def test_cli_exit_code_follows_the_site(self):
+        import sys
+        def run(*extra):
+            return subprocess.run([sys.executable, "-I", str(__import__("pathlib").Path(G.__file__).parent / "check_dataproducts.py"),
+                                   "--root", str(self.t.root), "--repo-root", str(self.t.tmp), "--strict", *extra],
+                                  capture_output=True, text=True)
+        self.t.edit(f"{self.C360}/flink/customer-360-job.sql", "${KAFKA_BOOTSTRAP_URLS}", "${KAFKA_URL}")
+        self.assertEqual(run().returncode, 1)
+        r = run("--site", "asite")
+        self.assertEqual(r.returncode, 0, r.stdout[-400:])
+        self.assertIn("別のサイトのプロダクトのエラー (止めない)", r.stdout)
+        self.assertEqual(run("--site", "asite").stdout.count("止める条件のエラー 0 件"), 1)
+
     def test_unknown_base_is_an_error(self):
         with self.assertRaises(G.GateError):
             G.evaluate(self.t.root, self.t.tmp, "no-such-ref", True)

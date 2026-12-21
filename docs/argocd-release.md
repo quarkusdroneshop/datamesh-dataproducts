@@ -99,6 +99,23 @@ Pipeline のパラメーター `AUTO_RELEASE=true` (と `BASE`) のとき、検�
 - Pipeline の result: `release-decision` (判定) と、`release-summary` (`auto-synced=<数> held=<数> skipped=<数>`)。
 - Application が無いプロダクトは、飛ばす (`skipped`)。
 
+## サイトで絞る (`SITE` / `--site`)
+
+クラスターごとの Pipeline が、**そのサイトに配備するプロダクトだけ**を対象にする。
+Pipeline のパラメーター `SITE` (例: A クラスターは `asite`)、または `check_dataproducts.py --site asite`。**空なら、今までどおり、全サイト。**
+
+| 対象 | `SITE` あり |
+|---|---|
+| リリースの判定 | `sites/<SITE>/<プロダクト>/kustomization.yaml` があるプロダクトだけ (比べる版にあったものも含む)。ほかのサイトだけのプロダクトは、`other_site_products` に載せるだけで、判定 (`release-decision`、`hold`、`auto_sync`) に入れない |
+| 変更ファイル | `sites/<別のサイト>/…` の変更は、無視する。`release/` の変更は、そのサイトに配備するプロダクトだけに影響する |
+| Application | `dp-<SITE>-<プロダクト>` だけ (`auto_sync` と `hold`)。反映の Task は、変えていない |
+| **検査 (エラーと警告)** | 全プロダクトに行う (レポートも全体)。ただし、**Pipeline を止める条件**は、(a) そのサイトのプロダクトのエラー、(b) プロダクトに分けられないエラー (`topics`、`iceberg/`、`git`、`release/`、`sites/`、複製など。共通) だけ。別のサイトのプロダクトのエラーは、件数を表示して、止めない |
+
+- 判定できないものは、止める側に倒す (共通として扱う)。
+- どのサイトにも配備していないプロダクト (例: `customer-360`) は、`SITE` を指定すると、判定の対象外になる (まだ、ArgoCD 化していないため)。ArgoCD 化したら、`sites/<サイト>/` に足すと、対象に入る。
+- `SITE` を指定しないと、B だけの変更でも、A の Application まで `hold` になる (全サイトの Application が、1 つのプロダクトに紐づくため)。複数のサイトを足す前に、`SITE` を渡すこと。
+- `pipeline/pipelinerun.yaml` は、`SITE=asite` を渡す (クラスターに合わせて変える)。
+
 ## 今は、やっていないこと (後続の手順)
 
 1. **クラスタでの確認**: Task と Pipeline の適用、`RELEASE_DRY_RUN=true` での実行。`AUTO_RELEASE` が false のとき、Task が飛ばされて、Pipeline の result `release-summary` が空になる動きは、実機で未確認。

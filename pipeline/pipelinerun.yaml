@@ -13,6 +13,7 @@ spec:
     name: test-datamesh-dataproducts
   params:
     - {name: GIT_REVISION, value: main}
+    - {name: SITE, value: asite}     # このクラスターのサイト (A: asite / B: bsite / C: csite)。そのサイトに配備するプロダクトだけが、判定と、止める条件の対象になる
   workspaces:
     - name: shared-workspace
       volumeClaimTemplate:

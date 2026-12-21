@@ -297,7 +297,7 @@ def changed_files(root, base):
     return [x for x in _git(root, "diff", "--name-only", "--relative", base, "--", ".").splitlines() if x]
 
 
-def classify_files(files, deploy_products):
+def classify_files(files, deploy_products, site=None):
     """変更ファイル → {プロダクト: {"deploy": [...], "job": [...], "interface": [...]}}"""
     res = {}
 
@@ -310,6 +310,8 @@ def classify_files(files, deploy_products):
             for p in deploy_products:
                 add(p, "deploy", f)
         elif parts[0] == "sites" and len(parts) >= 3:
+            if site and parts[1] != site:
+                continue            # 別のサイトの値の変更は、このサイトのリリースに関係しない
             add(f"dataproduct-{parts[2]}", "deploy", f)
         elif parts[0].startswith("dataproduct-"):
             p = parts[0]
@@ -322,12 +324,23 @@ def classify_files(files, deploy_products):
     return res
 
 
-def applications(root, product):
+def applications(root, product, site=None):
     short = product.removeprefix("dataproduct-")
-    return sorted(f"dp-{d.parent.parent.name}-{short}" for d in (Path(root) / "sites").glob(f"*/{short}/kustomization.yaml"))
+    return sorted(f"dp-{d.parent.parent.name}-{short}" for d in (Path(root) / "sites").glob(f"{site or '*'}/{short}/kustomization.yaml"))
 
 
-def evaluate(root, repo_root, base, strict=True):
+def site_products(root, site):
+    """sites/<site>/<プロダクト>/kustomization.yaml がある、dataproduct-* の集合 (そのサイトに配備するプロダクト)"""
+    return {f"dataproduct-{d.parent.name}" for d in (Path(root) / "sites" / site).glob("*/kustomization.yaml")}
+
+
+def blocks_site(where, keep):
+    """検査のエラーが、このサイトのリリースを止めるか。プロダクトに分けられないもの (共通) は、止める側に倒す"""
+    p = product_of(where)
+    return p is None or p in keep
+
+
+def evaluate(root, repo_root, base, strict=True, site=None):
     """→ 判定の結果 (dict)。git が使えない・base が無いときは、GateError"""
     root = Path(root)
     if not base:
@@ -338,12 +351,23 @@ def evaluate(root, repo_root, base, strict=True):
         base_products = extract_base(root, base, tmp)
         base_an = analyze(Path(tmp), Path(tmp))
     base_iface = interface(base_an)
-    deploy_products = sorted(p.name for p in root.glob("dataproduct-*") if (p / "deploy" / "jobs.yaml").exists())
+    keep = None
+    if site:
+        # このサイトに配備するプロダクト (今の版と、比べる版の両方。サイトから外された・消されたものも、見落とさない)
+        keep = site_products(root, site)
+        for rel in _git(root, "ls-tree", "-r", "--name-only", base).splitlines():
+            parts = rel.split("/")
+            if len(parts) >= 4 and parts[0] == "sites" and parts[1] == site and parts[3] == "kustomization.yaml":
+                keep.add(f"dataproduct-{parts[2]}")
+    deploy_products = sorted(p.name for p in root.glob("dataproduct-*") if (p / "deploy" / "jobs.yaml").exists() and (keep is None or p.name in keep))
     files = changed_files(root, base)
-    by_file = classify_files(files, deploy_products)
+    by_file = classify_files(files, deploy_products, site)
     errors = [r for r in head["records"] if r[0] == "error" or (strict and r[0] == "warn")]
     all_products = sorted({p.name for p in root.glob("dataproduct-*") if p.is_dir()} | base_products)
-    result = {"base": base, "strict": strict, "changed_files": len(files),
+    other_site = sorted(set(all_products) - keep) if keep is not None else []
+    if keep is not None:
+        all_products = [p for p in all_products if p in keep]
+    result = {"base": base, "strict": strict, "site": site, "other_site_products": other_site, "changed_files": len(files),
               "checker": {"errors": sum(1 for r in head["records"] if r[0] == "error"), "warnings": sum(1 for r in head["records"] if r[0] == "warn")},
               "products": {}}
     for p in all_products:
@@ -374,7 +398,7 @@ def evaluate(root, repo_root, base, strict=True):
         result["products"][p] = {
             "level": level, "release_ok": level in ("auto", "unchanged"), "reasons": reasons,
             "changes": changes, "impact": impacted(p, changes, head_iface, head["copies"]) if level != "unchanged" else [],
-            "applications": applications(root, p),
+            "applications": applications(root, p, site),
         }
     levels = {v["level"] for v in result["products"].values()}
     result["decision"] = ("blocked" if "blocked" in levels else "manual" if "manual" in levels else "auto" if "auto" in levels else "unchanged")

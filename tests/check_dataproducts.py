@@ -960,12 +960,14 @@ def main():
     ap.add_argument("--release-gate", default=None, metavar="DIR",
                     help="リリース可否を判定して、DIR/release-gate.json (と、DIR/release-decision) に書く。--base が必要。"
                          "判定の結果 (blocked など) では、終了コードを変えない (検査のエラーだけが、失敗)")
+    ap.add_argument("--site", default=None, help="このサイトに配備するプロダクトだけを、リリースの判定と、Pipeline を止める条件の対象にする (例: asite)。"
+                    "検査は、全プロダクトに行い、別のサイトのプロダクトのエラーは、止めずに、記録だけ残す。プロダクトに分けられないエラー (共通) は、止める")
     a = ap.parse_args()
     gate = None
     if a.release_gate:
         import dp_gate
         try:
-            gate = dp_gate.evaluate(a.root, a.repo_root, a.base, a.strict)
+            gate = dp_gate.evaluate(a.root, a.repo_root, a.base, a.strict, a.site)
         except dp_gate.GateError as e:
             # 比べられないときは、安全側 (blocked) にする。自動の Sync を、させない
             print(f"リリース可否: 判定できません ({e}) → blocked")
@@ -979,6 +981,15 @@ def main():
                 print(f"  {v['level']:<8} {p}" + (f"  ← {v['reasons'][0][:100]}" if v["reasons"] else ""))
     e, w = run(a.root, a.repo_root, a.base, a.strict, html_dir=a.html, self_test_log=a.self_test_log, gate=gate,
                evolution_as_note=bool(a.release_gate))
+    if a.site:
+        import dp_gate
+        keep = dp_gate.site_products(a.root, a.site)
+        errs = [r for r in records if r[0] == "error" or (a.strict and r[0] == "warn")]
+        blocking = [r for r in errs if dp_gate.blocks_site(r[2], keep)]
+        print(f"サイト {a.site}: 止める条件のエラー {len(blocking)} 件 / 別のサイトのプロダクトのエラー (止めない) {len(errs) - len(blocking)} 件")
+        for r in blocking[:10]:
+            print(f"  [{r[1]}] {r[2]}: {r[3]}"[:200])
+        return 1 if blocking else 0
     return 1 if (e + (w if a.strict else 0)) else 0
 
 
