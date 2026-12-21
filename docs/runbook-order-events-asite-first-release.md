@@ -1,0 +1,144 @@
+# 手順書: A サイト order-events の初回リリース (ArgoCD) と Flink JobManager のメモリ増設
+
+状態: **手順書だけ。何も実行していない。** 各手順は、実行の前に、人の承認が要る。
+対象: A サイト (`quarkusdroneshop-demo`)、FlinkDeployment `dataproducts-flink`、Application `dp-asite-order-events` (手動 Sync、OutOfSync のまま)。
+
+## 0. 背景 (2026-12-21 時点の調査結果)
+
+| 項目 | 値 |
+|---|---|
+| 稼働中のジョブ | 4 本。名前は、`order-events-history-to-iceberg`、`order-events-current-to-iceberg`、ほか 2 本 (自動の名前の INSERT)。リポジトリの SQL (`order-events/normalize` など) とは、別の版 |
+| チェックポイント | 60 秒ごと。`RETAIN_ON_CANCELLATION`。保存先は、`s3://dataproducts/flink-checkpoints`。セーブポイント先は、`s3://dataproducts/flink-savepoints` |
+| HA | Kubernetes の HA (`s3://dataproducts/flink-ha`)。JobManager が落ちても、ジョブは、チェックポイントから復旧する |
+| JobManager のメモリ | 上限 1 GiB に対し、実使用 約 999 MiB (約 98%)。ピークが上限と同じ。最後の OOMKilled は、12/21 01:02 UTC (再起動は 18 回) |
+| 履歴 `order_events_history` | 681 行 / 異なる `event_id` 343 / 注文 149。期間 12/08 08:46 〜 12/21 07:22 (UTC) |
+| 重複 | 338 件の `event_id` が、ちょうど 2 行ずつ。内容は、すべて同じ (完全な複製)。1 行だけの `event_id` は 5 件 |
+
+重複を除いても、行数が減るだけで、履歴 (注文数、期間) は失われない。
+
+## 1. 方針
+
+1. **TRUNCATE はしない。** Kafka の保持 (7 日) より古い履歴 (12/08〜12/14 ごろ) は、戻せない。
+2. 重複は、**テーブルを書き直して、1 行にまとめる** (手順 5)。
+3. 初回の入れ替えでは、**新しいジョブが、Kafka を最初から読み直さない**ようにする (手順 4)。読み直すと、履歴に、再び重複が入る。
+4. 念のため、読む側の安全網として、重複を除くビューを用意する (手順 6)。
+
+## 2. 事前の確認 (変更なし)
+
+| # | 確認 | 方法 | 合格の条件 |
+|---|---|---|---|
+| 1 | 実行中のジョブが 4 本とも `RUNNING` | `oc exec <jobmanager> -- curl -s localhost:8081/jobs/overview` | 4 本とも RUNNING |
+| 2 | チェックポイントが、直近 2 分以内に完了している | `…/jobs/<id>/checkpoints` | `latest.completed` が新しい |
+| 3 | 古いジョブの Kafka の `group.id` | Flink の画面で、各ジョブのソースの設定を見る | 履歴用が `order-events-flink-iceberg` か (手順 4 の前提) |
+| 4 | Trino に書き込む権限がある | `trino … --execute "CREATE TABLE iceberg.dataproducts.tmp_probe (x int)"` のあと、`DROP TABLE` | 作れて、消せる (無ければ、手順 5 の方法を変える) |
+| 5 | ArgoCD の Application の差分 | `dp-asite-order-events` の差分を、画面で見る | 想定した差分だけ |
+| 6 | 変更の時間帯に、注文が少ない | Console の画面 | (取りこぼしの影響を、小さくする) |
+
+## 3. JobManager のメモリを 2 GiB に上げる
+
+**変更するもの:** `quarkusdroneshop-ansible/openshift/dataproducts/flink-session-cluster.yaml` の `jobManager.resource.memory` (今は `"1024m"`) を、`"2048m"` にする。適用すると、JobManager が再起動する。
+
+1. バックアップ: `oc get flinkdeployment dataproducts-flink -n quarkusdroneshop-demo -o yaml > <作業用>/flinkdeployment-before.yaml`
+2. 変更して、適用 (承認が要る)。
+3. 確認: JobManager の Pod が、1/1 Running になる。4 本のジョブが、`RUNNING` に戻る (HA により、最新のチェックポイントから復旧する)。
+4. 確認: 使用量が、上限 (2 GiB) の 75% 以下か。`oc adm top pod`。
+5. 戻し方: バックアップを、`oc apply`。
+
+注意:
+- 再起動の間 (数分)、4 本のジョブが止まる。Kafka にデータは溜まるので、取りこぼしはない。
+- **ジョブの入れ替え (手順 4) とは、別の日、または、安定を確認したあとにする。** 同時に行うと、原因の切り分けができない。
+
+## 4. 古い 4 本のジョブを止めて、入れ替える (初回の移行)
+
+リポジトリの SQL とジョブの名前が違うので、`flink_replace.py` では、止められない。手で止める。
+
+**前提:** 手順 2 の #3 で、`group.id` が分かっている。
+
+1. 注文の入力を止められない場合は、時間帯を選ぶ。
+2. 4 本を、**セーブポイント付きで止める** (Flink の画面、または REST の `stop`):
+   `POST /jobs/<id>/stop {"targetDirectory": "s3://dataproducts/flink-savepoints", "drain": false}`
+   - 4 本とも、セーブポイントのパスを、記録する。
+   - 失敗したら、そこで止める (ジョブは、動いたままか、チェックポイントから残る)。
+3. 古いジョブが、止まったことを確認する (`RUNNING` が 0 本)。
+4. **新しいジョブの読み始めの位置を決める。** ここが、重複を防ぐ要点。
+
+   | 案 | 内容 | 重複 | 取りこぼし |
+   |---|---|---|---|
+   | A | `scan.startup.mode = 'group-offsets'` (古いジョブが、Kafka に、コミットした位置から続ける) | ほぼなし | ほぼなし |
+   | B | `earliest-offset` のまま (今の SQL) | **全件の読み直しで、重複が入る** | なし |
+   | C | `timestamp` (止めた時刻) | 止めた時刻の前後で、少し | 少し |
+
+   - 案 A を推奨する。ただし、古いジョブが、同じ `group.id` で、コミットしているかが前提 (手順 2 の #3)。違う場合は、案 C か、手順 5 のあとに、読み直しを許す案 B にする。
+   - 履歴のジョブだけは、案 B にしないこと。
+5. SQL を直して、コミットする (**初回だけ**。次のリリースで、`earliest-offset` に戻すかは、別に決める)。
+6. 検査の Pipeline (`test-datamesh-dataproducts`) を、`RELEASE_DRY_RUN=true` で実行する (承認が要る)。判定は `manual` になるはず。
+7. ArgoCD の画面で、差分と影響を確認して、`dp-asite-order-events` を **Sync** する (承認が要る)。
+8. 確認: 新しい 4 本が `RUNNING`、チェックポイントが完了する、`order_events_history` の行数の増え方が、通常どおり。
+
+戻し方:
+- 新しいジョブを止めて、セーブポイントから、古いジョブを再開する (古い SQL は、Flink の画面に残っている。再開には、同じ SQL が要る。**事前に、実行中の 4 本の SQL を、保存しておく**こと)。
+
+## 5. 履歴の重複を消す
+
+**前提:** 古いジョブが止まっている (手順 4 の 3 のあと、新しいジョブを投入する前)。書き込み中に行うと、行が、失われる。
+
+1. バックアップ (行数の記録): `SELECT count(*), count(DISTINCT event_id) FROM iceberg.dataproducts.order_events_history` → 681 / 343。
+2. 重複を除いた新しい表を作る (Trino に書き込む権限が要る。手順 2 の #4):
+   ```sql
+   CREATE TABLE iceberg.dataproducts.order_events_history_dedup
+   WITH (format = 'PARQUET', partitioning = ARRAY['day(event_timestamp)', 'event_type'])
+   AS SELECT event_id, order_id, event_type, event_timestamp, order_source, location,
+             loyalty_member_id, order_status, line_item_id, line_item_name, line_item_price,
+             line_item_status, assembly_line, source_domain, source_topic
+      FROM (SELECT *, row_number() OVER (PARTITION BY event_id ORDER BY event_timestamp) AS rn
+            FROM iceberg.dataproducts.order_events_history)
+      WHERE rn = 1;
+   ```
+3. 検証: 新しい表が、343 行、`count(DISTINCT event_id)` も 343、注文 149、期間が同じ。
+4. 入れ替え: 元の表を `order_events_history_backup` に改名し、新しい表を `order_events_history` に改名する。
+   - 改名の間に、書き込みがないこと (ジョブが止まっている)。
+5. 新しいジョブを投入したあと (手順 4 の 7) で、正常に追記されるのを確認する。
+6. `order_events_history_backup` は、数日、残してから、削除する (削除は、別に承認)。
+
+注意:
+- Trino のビュー (`order_events_*` に依存するもの) が、元の表を指していると、改名で壊れる。事前に、依存するビューを調べる (`SHOW CREATE VIEW`)。
+- Iceberg の改名が使えない構成なら、元の表の `DELETE` と `INSERT` で入れ替える方法に変える (この場合も、書き込みの停止が前提)。
+
+## 6. 読む側の安全網 (ビュー)
+
+`event_id` ごとに 1 行にしたビュー `order_events_history_unique` を作り、集計 (Real-time Sales Trends など) の入力を、このビューに向ける。
+```sql
+CREATE VIEW iceberg.dataproducts.order_events_history_unique AS
+SELECT event_id, order_id, event_type, event_timestamp, order_source, location,
+       loyalty_member_id, order_status, line_item_id, line_item_name, line_item_price,
+       line_item_status, assembly_line, source_domain, source_topic
+FROM (SELECT *, row_number() OVER (PARTITION BY event_id ORDER BY event_timestamp) AS rn
+      FROM iceberg.dataproducts.order_events_history)
+WHERE rn = 1;
+```
+- ビューの追加は、`auto` の変更 (新しいビュー) だが、**Iceberg の DDL と Trino のビューは、今は手動**。
+
+## 7. 実行後の確認
+
+| 確認 | 期待 |
+|---|---|
+| Flink の 4 本 | `RUNNING`。チェックポイントが、60 秒ごとに完了 |
+| JobManager | 使用量が、上限の 75% 以下。再起動が増えない |
+| `order_events_history` | 重複なし (`count(*) = count(DISTINCT event_id)`)。新しい行が追記される |
+| ArgoCD | `dp-asite-order-events` が `Synced / Healthy` |
+| 集計の数字 | `ORDER_PLACED` の行数が、約 307 → 156 (重複除去後) に下がる。これは、正しい数字 |
+| Console / Developer Hub | 影響を受ける側 (Real-time Sales Trends、Inventory Analytics など) に、異常がない |
+
+## 8. 判断が必要なこと
+
+1. 手順 4 の読み始めの位置 (A / B / C)。手順 2 の #3 の結果で決める。
+2. 手順 5 を、Trino で行うか (書き込み権限の付与は、「今はしない」とした Lakekeeper の権限変更に関わる)。
+3. 手順 3 と手順 4 を、別の日にするか。
+4. 古い履歴 (12/08〜12/14) を、保持するか (推奨: 保持)。
+
+## 9. この手順書が確認していないこと
+
+- 古い 4 本のジョブの `group.id` と、Kafka にコミットされた位置 (手順 2 の #3)。
+- Trino に書き込む権限、Iceberg の表の改名が、使えるか。
+- Kafka に書く側の 2 本のジョブ (自動の名前の INSERT) の、入れ替えの影響。出力のトピックには、`exactly-once` の書き込みがあり、読み直しをすると、トピックにも、重複が出る可能性がある。
+- 実機での動作 (`docs/argocd-release.md` の「確認していないこと」と同じ)。
