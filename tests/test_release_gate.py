@@ -242,7 +242,7 @@ class TestEvaluate(Base):
 
     def test_site_without_products_is_unchanged(self):
         self.edit_root("sites/asite/order-events/kustomization.yaml", "ORDERS_IN_TOPIC=orders-in", "ORDERS_IN_TOPIC=orders-in2")
-        r = self.site_gate("bsite")
+        r = self.site_gate("csite")      # 配備しているプロダクトがない、サイト
         self.assertEqual(r["products"], {})
         self.assertEqual(r["decision"], "unchanged")
         self.assertEqual(r["hold"], [])

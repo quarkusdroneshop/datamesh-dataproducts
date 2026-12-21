@@ -1,0 +1,81 @@
+# 生成: release/gen_deploy.py。手で直さない。
+# Sync の順序: wave 0 = ConfigMap / KafkaTopic → wave 1 = スキーマ登録 → wave 2 = ジョブの入れ替え (SQL ごと)
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: inventory-event-register-schemas
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  backoffLimit: 0           # 失敗したら、すぐに Sync を止める (再試行しない)
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: register
+          image: registry.access.redhat.com/ubi9/python-311:latest
+          command: ["python3", "/scripts/register_schemas.py", "/schemas"]
+          envFrom:
+            - secretRef: {name: dataproducts-flink-auth}
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts}
+            - {name: schemas, mountPath: /schemas}
+      volumes:
+        - name: scripts
+          configMap: {name: dp-release-scripts}
+        - name: schemas
+          configMap: {name: inventory-event-schemas}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: inventory-event-submit-component-stock-job
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: Never
+      initContainers:
+        - name: prepare       # 同名の実行中のジョブを止め (セーブポイント付き)、再開の SQL を書く
+          image: registry.access.redhat.com/ubi9/python-311:latest
+          command: ["python3", "/scripts/flink_replace.py"]
+          env:
+            - {name: SQL_IN, value: /sql/component-stock-job.sql}
+            - {name: SQL_OUT, value: /work/job.sql}
+            - {name: FLINK_REST, value: "http://dataproducts-flink-rest:8081"}
+            - {name: MODE, value: savepoint}      # cancel にすると、状態を引き継がず、止めるだけ
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts}
+            - {name: sql, mountPath: /sql}
+            - {name: work, mountPath: /work}
+      containers:
+        - name: submit
+          image: apache/flink:1.19-java17
+          command: ["sh", "/scripts/flink_submit.sh"]
+          envFrom:
+            - configMapRef: {name: inventory-event-site-env}
+          env:
+            - {name: KAFKA_BOOTSTRAP_URLS, valueFrom: {secretKeyRef: {name: dataproducts-flink-auth, key: KAFKA_BOOTSTRAP_URLS}}}
+            - {name: APICURIO_REGISTRY_URL, valueFrom: {secretKeyRef: {name: dataproducts-flink-auth, key: APICURIO_REGISTRY_URL}}}
+            - {name: AWS_ACCESS_KEY_ID, valueFrom: {secretKeyRef: {name: dataproducts-minio-auth, key: rootUser, optional: true}}}
+            - {name: AWS_SECRET_ACCESS_KEY, valueFrom: {secretKeyRef: {name: dataproducts-minio-auth, key: rootPassword, optional: true}}}
+            - {name: AWS_REGION, value: us-east-1}
+            - {name: SQL_OUT, value: /work/job.sql}
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts}
+            - {name: work, mountPath: /work}
+      volumes:
+        - name: scripts
+          configMap: {name: dp-release-scripts}
+        - name: sql
+          configMap: {name: inventory-event-sql}
+        - name: work
+          emptyDir: {}

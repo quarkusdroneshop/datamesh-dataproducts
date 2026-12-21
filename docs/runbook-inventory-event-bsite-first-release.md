@@ -130,6 +130,38 @@
 
 **戻し方:** 手順 1 のファイルから、トピックを、再投入する (件数は、4,047 に戻るが、重複も戻る)。
 
+## 6.5 `inventory-analytics` の停止・再開と、出力の掃除 (2026-12-21 に追記)
+
+`dataproduct-inventory-events` を読む、B の 6 本は、重複を読んでいる。トピックを作り直す前に、止める。**この 6 本は、ArgoCD の管理ではなく、`ocpdeploy.sh` で投入されている。**
+
+| 止める 6 本 (B) | 出力 |
+|---|---|
+| `insert-into_default_catalog.default_database.inventory_turnover` (2 本) | トピック `inventory_turnover` (upsert-kafka) |
+| `insert-into_default_catalog.default_database.stockout_risk` | トピック `dataproduct-stockout-risk` |
+| `insert-into_iceberg_catalog.dataproducts.inventory_turnover` (2 本)、`…stockout_risk` | Iceberg `inventory_turnover`、`stockout_risk` |
+
+1. **止める** (手順 4 と同じ時点)。チェックポイントのある (Iceberg 側の 3 本) は、セーブポイント付きで止める。
+2. **出力の掃除** (重複から作られた、約 100 倍の値):
+   - Iceberg `inventory_turnover`、`stockout_risk`: 退避 (`…_backup`) して、空の表を作り直す。上流 (トピック) から、読み手が、作り直す。
+   - Kafka の `inventory_turnover`、`dataproduct-stockout-risk` (upsert): 作り直す (消して、`oc apply`)。キーごとの最新の値だけなので、再計算で戻る。
+   - 利用側 (Trino のビュー、Console、Developer Hub) が、空の期間に、何も表示しない可能性を、事前に知らせる。
+3. **再開:** 手順 7 の後、`ocpdeploy.sh` の `dataproducts_submit_flink_jobs` と同じ処理で、`inventory-analytics` の SQL を、投入する (SQL は、`SET 'pipeline.name'` あり、チェックポイントあり)。
+   - 古い名前 (`insert-into_…`) のジョブは、止めてある。重複して、二重に動かさない。
+   - 読み始めは、`earliest-offset` で、新しいトピックの先頭 (36 件) から、再計算する。group (`inventory-analytics-flink`、`inventory-analytics-flink-iceberg`) は、手順 6 の 5 で、削除済み。
+4. **確認:** `inventory_turnover` と `stockout_risk` が、36 件の入力から、計算される値 (手順 2 の #2 で控えた、重複の影響を受けた値の、約 100 分の 1)。
+
+## 6.6 B の ArgoCD の土台 (手順 7 の前に、用意する)
+
+B には、次が、ない (A には、ある)。順に、用意する:
+
+| # | 内容 | 方法 | 状態の確認 |
+|---|---|---|---|
+| 1 | Application が `Unknown` のまま (ノード再起動のあとの古い状態) | `openshift-gitops` の application-controller の Pod を削除して、復旧を待つ (数分) | `quarkusdroneshop-*` が `Synced / Healthy` |
+| 2 | Task `dataproducts-release`、Pipeline `test-datamesh-dataproducts` (`SITE` あり) | `oc apply -k pipeline/` (`quarkusdroneshop-cicd`) | Pipeline のパラメーターに `SITE` |
+| 3 | Role `quality-gate-release` と、RoleBinding | B には、アプリ用に、すでにある可能性がある (確認する)。無ければ、`quarkusdroneshop-inventory/argocd/rbac.yaml` と同じ形で、作る | Pipeline の SA が、Application を `patch` できる |
+| 4 | Application `dp-common` | `release/argocd/application-common.yaml` を `oc apply` (自動 Sync。ConfigMap `dp-release-scripts` だけ) | `Synced / Healthy` |
+| 5 | Application `dp-bsite-inventory-event` | `release/gen_deploy.py` が生成する `application-bsite.yaml` を `oc apply` (**手動 Sync**) | `OutOfSync` のまま、止まる |
+
 ## 7. 初回リリース (ArgoCD で、B に入れる)
 
 今は、B に ArgoCD の仕組みが無い (A だけ)。次を、順に行う (それぞれ承認):
