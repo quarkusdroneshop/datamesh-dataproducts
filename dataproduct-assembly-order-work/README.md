@@ -43,6 +43,20 @@ OrderEvents (`dataproduct-order-events`) は分析用として `orders-in` か�
 - `workStatus`: `REQUESTED` / `IN_PROGRESS` / `FULFILLED` / `OUT_OF_STOCK`
 - `stockStatus`: `IN_STOCK` / `LOW` (5 未満) / `OUT` / `UNKNOWN`
 
+## 出力の項目 (会員ID・金額)
+
+`dataproduct-assembly-order-work` は、組立の状態に加えて、次の項目を持つ (すべて null 許可。会員でない注文の `loyaltyMemberId` は null)。
+リワードなど、注文の金額と会員で判定するアプリが、この 1 本だけで済むようにするためである。
+
+| 項目 | 内容 |
+|---|---|
+| `loyaltyMemberId` | 会員ID (メールアドレス) |
+| `price` | この明細の価格 |
+| `orderTotal` | 注文全体の合計金額 (明細の価格の合計) |
+| `orderItemCount` | 注文の明細数。`FULFILLED` の明細数と比べて、注文の完了を判定する |
+
+> `loyaltyMemberId` は個人情報である (`assembly-dispatch` / `order-events` にも、すでに出ている)。
+
 ## 未決事項
 
 - `IN_PROGRESS` は現状の生トピックに該当イベントが無く出力されない (orders-up 到達 = 完了)。

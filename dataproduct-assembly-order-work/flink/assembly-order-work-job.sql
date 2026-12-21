@@ -3,7 +3,7 @@
 --   1. 組立依頼を一度受け、組立ライン宛ての明細に振り分けて
 --      dataproduct-assembly-dispatch (OrderEvent 互換 Avro, ORDER_PLACED) へ出力する
 --      → QDCA10 / QDCA10pro はこのトピックを購読する (デシリアライザは従来のまま)
---   2. 明細 (itemId) ごとの状態を Inventory の在庫と束ねて
+--   2. 明細 (itemId) ごとの状態を Inventory の在庫と束ね、会員ID・価格・注文の合計金額・明細数も付けて
 --      dataproduct-assembly-order-work (upsert) へ出力する
 --
 -- 配置先: bsite (QDCA / inventory-event と同サイト)。
@@ -138,6 +138,10 @@ CREATE TABLE assembly_order_work (
     stockStatus   STRING,
     requestedAt   TIMESTAMP(3),
     updatedAt     TIMESTAMP(3),
+    loyaltyMemberId STRING,
+    price           DECIMAL(10,2),
+    orderTotal      DECIMAL(12,2),
+    orderItemCount  BIGINT,
     PRIMARY KEY (itemId) NOT ENFORCED
 ) WITH (
     'connector' = 'upsert-kafka',
@@ -158,6 +162,12 @@ UNION ALL
 SELECT o.id, o.orderSource, o.location, o.loyaltyMemberId, o.event_time,
        t.itemId, t.item, t.name, t.price, 'QDCA10PRO'
 FROM orders_in AS o CROSS JOIN UNNEST(o.qdca10proLineItems) AS t(itemId, item, name, price);
+
+-- 注文ごとの合計金額と明細数 (reward などが、この 1 本だけで判定できるようにする)。
+CREATE TEMPORARY VIEW order_totals AS
+SELECT orderId, SUM(price) AS orderTotal, COUNT(*) AS orderItemCount
+FROM work_requests WHERE itemId IS NOT NULL
+GROUP BY orderId;
 
 SET 'pipeline.name' = 'assembly-order-work/dispatch-and-work';
 BEGIN STATEMENT SET;
@@ -190,7 +200,9 @@ SELECT
          WHEN s.quantity <= 0 THEN 'OUT'
          WHEN s.quantity < 5 THEN 'LOW'
          ELSE 'IN_STOCK' END,
-    w.requestedAt, w.updatedAt
+    w.requestedAt, w.updatedAt,
+    w.loyaltyMemberId, w.price,
+    CAST(t.orderTotal AS DECIMAL(12,2)), t.orderItemCount
 FROM (
     SELECT
         itemId,
@@ -199,23 +211,28 @@ FROM (
         MAX(assemblyLine) AS assemblyLine,
         MAX(rnk)          AS maxRank,
         MIN(CASE WHEN rnk = 1 THEN ts END) AS requestedAt,
-        MAX(ts)           AS updatedAt
+        MAX(ts)           AS updatedAt,
+        MAX(loyaltyMemberId) AS loyaltyMemberId,   -- 依頼の行にだけ値がある (完了・欠品の行は NULL)
+        MAX(price)        AS price
     FROM (
-        SELECT itemId, orderId, item, assemblyLine, 1 AS rnk, event_time AS ts
+        SELECT itemId, orderId, item, assemblyLine, 1 AS rnk, event_time AS ts,
+               loyaltyMemberId, price
         FROM work_requests WHERE itemId IS NOT NULL
         UNION ALL
         SELECT lineItemId, orderId, item,
                CASE WHEN madeBy LIKE 'qdca10pro%' THEN 'QDCA10PRO'
                     WHEN madeBy LIKE 'qdca10%' THEN 'QDCA10'
                     ELSE CAST(NULL AS STRING) END,
-               3, event_time
+               3, event_time, CAST(NULL AS STRING), CAST(NULL AS DECIMAL(10,2))
         FROM orders_up WHERE lineItemId IS NOT NULL AND orderId IS NOT NULL
         UNION ALL
-        SELECT lineItemId, orderId, item, CAST(NULL AS STRING), 4, event_time
+        SELECT lineItemId, orderId, item, CAST(NULL AS STRING), 4, event_time,
+               CAST(NULL AS STRING), CAST(NULL AS DECIMAL(10,2))
         FROM eighty_six WHERE lineItemId IS NOT NULL AND orderId IS NOT NULL
     )
     GROUP BY itemId
 ) AS w
-LEFT JOIN component_stock_quantity_src AS s ON s.item = w.item;
+LEFT JOIN component_stock_quantity_src AS s ON s.item = w.item
+LEFT JOIN order_totals AS t ON t.orderId = w.orderId;
 
 END;
