@@ -13,6 +13,10 @@ CREATE TABLE inventory_out (
     eventType  STRING, -- RESTOCK_REQUESTED_EVENT / RESTOCK_COMPLETED_EVENT
     quantity   BIGINT, -- RestockCompletedEvent 発行時点の実在庫数 (inventory ドメイン側で更新)
     event_time TIMESTAMP(3) METADATA FROM 'timestamp',
+    -- eventId を、入力の位置から決めるために使う (stock-events)。UUID() だと、再起動の読み直しのたびに
+    -- 別の ID が付き、同じイベントが、重複として見分けられない (B サイトで、36 件が約 112 倍に増えた)。
+    kafka_partition INT METADATA FROM 'partition' VIRTUAL,
+    kafka_offset    BIGINT METADATA FROM 'offset' VIRTUAL,
     WATERMARK FOR event_time AS event_time - INTERVAL '5' SECOND
 ) WITH (
     'connector' = 'kafka',
@@ -50,7 +54,8 @@ CREATE TABLE component_stock_events (
 SET 'pipeline.name' = 'inventory-event/stock-events';
 INSERT INTO component_stock_events
 SELECT
-    UUID()                                                       AS eventId,
+    -- 入力 (inventory-out) のパーティションとオフセットから決める。読み直しても、同じ ID になる。
+    CONCAT('inventory-out-', CAST(i.kafka_partition AS STRING), '-', CAST(i.kafka_offset AS STRING)) AS eventId,
     i.skuId                                                      AS skuId,
     i.item                                                       AS item,
     CASE
