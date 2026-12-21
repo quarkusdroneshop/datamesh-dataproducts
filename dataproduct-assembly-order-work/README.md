@@ -13,6 +13,18 @@ Counter と QDCA10 / QDCA10pro (組立) の **間に入る**。実際の注文�
 
 在庫が 0 でも dispatch は止めない (欠品は従来通り QDCA の `eighty-six` で検知)。在庫は状態に併記するだけ。このジョブが止まると組立依頼が QDCA に届かなくなる点に注意。
 
+## ジョブの構成
+
+Flink のジョブは 2 つに分かれている (別々に投入・入れ替えができる)。
+
+| ファイル | 役割 | 開始位置 |
+|---|---|---|
+| `flink/assembly-order-work-job.sql` | 振り分け (`dataproduct-assembly-dispatch` へ) | `group-offsets` (前回の続き) |
+| `flink/assembly-order-work-state-job.sql` | 状態 (`dataproduct-assembly-order-work` へ、upsert) | `earliest-offset` (読み直しても同じ結果) |
+
+> ⚠ 振り分けを `earliest` で読み直すと、過去の注文がすべて `ORDER_PLACED` として QDCA に流れ直し、組立が二重になる。
+> 入れ替えるときは、古いジョブを先に取り消すこと (`ocpdeploy.sh dataproducts deploy` は、古い Flink ジョブを取り消さない)。
+
 ## 位置づけ
 
 ```
