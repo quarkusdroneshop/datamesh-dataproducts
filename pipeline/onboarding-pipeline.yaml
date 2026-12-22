@@ -15,7 +15,7 @@ spec:
   params:
     - name: GIT_URL
       type: string
-      default: https://github.com/nmushino/datamesh-dataproducts
+      default: https://github.com/quarkusdroneshop/datamesh-dataproducts
     - name: BRANCH
       type: string
       description: 検査するブランチ (dataproduct/<名前>)
