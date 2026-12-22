@@ -13,6 +13,7 @@ class FakeKube:
     def __init__(self, existing=None, final=None):
         self.apps = dict(existing or {}); self.calls = []; self.final = final
     def get(self, n): return self.apps.get(n)
+    def list(self, selector): return [a for a in self.apps.values() if R.LABEL in (a.get("metadata", {}).get("labels") or {})]
     def create(self, o): self.calls.append(("create", o["metadata"]["name"])); self.apps[o["metadata"]["name"]] = o
     def patch(self, n, b):
         self.calls.append(("patch", n, sorted(b)))
@@ -86,6 +87,55 @@ class T(unittest.TestCase):
     def test_options_default_is_dry_run(self):
         self.assertTrue(R.options({"SITE": "c"})["dry_run"]); self.assertFalse(R.options({"SITE": "C", "RELEASE_DRY_RUN": "false"})["dry_run"])
         with self.assertRaises(SystemExit): R.options({"SITE": "X"})
+
+
+class TestAdoptMain(unittest.TestCase):
+    """承認のコミットが main に取り込まれたら、Application を main に付け替える"""
+    def git(self, *a, cwd=None):
+        return subprocess.run(["git", "-c", "user.email=a@b", "-c", "user.name=t", "-c", "commit.gpgsign=false", *a], cwd=cwd or self.repo, check=True, capture_output=True, text=True).stdout.strip()
+
+    def setUp(self):
+        self.d = tempfile.TemporaryDirectory(); self.repo = Path(self.d.name) / "r"; self.repo.mkdir()
+        self.git("init", "-q", "-b", "main"); (self.repo / "README").write_text("x"); self.git("add", "-A"); self.git("commit", "-qm", "base")
+        self.git("checkout", "-qb", "dataproduct/demo-x")
+        for rel in ("sites/bsite/demo-x/kustomization.yaml", "dataproduct-demo-x/deploy/jobs.yaml"):
+            (self.repo / rel).parent.mkdir(parents=True, exist_ok=True); (self.repo / rel).write_text("v1")
+        self.git("add", "-A"); self.git("commit", "-qm", "product"); self.commit = self.git("rev-parse", "HEAD"); self.git("checkout", "-q", "main")
+        self.o = dict(O, repo_url=str(self.repo))
+        app = R.desired_application(dict(A, commit=self.commit), self.o["repo_url"], "openshift-gitops", "quarkusdroneshop-demo")
+        self.kube = FakeKube(existing={"dp-bsite-demo-x": app}); self.console = FakeConsole([])
+    def tearDown(self): self.d.cleanup()
+
+    def adopt(self, dry=False):
+        w = tempfile.mkdtemp(); logs = []
+        R.adopt_main(dict(self.o, dry_run=dry), self.console, self.kube, logs.append, w); return "\n".join(logs)
+
+    def rev(self): return self.kube.apps["dp-bsite-demo-x"]["spec"]["source"]["targetRevision"]
+
+    def test_not_merged_stays_pinned(self):
+        self.assertIn("まだ main に取り込まれていません", self.adopt()); self.assertEqual(self.rev(), self.commit); self.assertEqual(self.kube.calls, [])
+
+    def test_merge_commit_switches_to_main_and_reports(self):
+        self.git("merge", "--no-ff", "-qm", "merge", "dataproduct/demo-x")
+        self.adopt()
+        self.assertEqual([c[0] for c in self.kube.calls], ["patch"]); self.assertEqual(self.console.reports[0][:2], (A["id"], "merged"))
+
+    def test_dry_run_does_not_switch(self):
+        self.git("merge", "--no-ff", "-qm", "merge", "dataproduct/demo-x")
+        self.assertIn("DRY_RUN", self.adopt(dry=True)); self.assertEqual(self.kube.calls, []); self.assertEqual(self.console.reports, [])
+
+    def test_squash_is_not_adopted(self):
+        self.git("merge", "--squash", "dataproduct/demo-x"); self.git("commit", "-qm", "squash")           # 同じ内容でも、承認のコミットは、main から辿れない
+        self.assertIn("まだ main に取り込まれていません", self.adopt()); self.assertEqual(self.kube.calls, [])
+
+    def test_merged_but_content_differs_stays_pinned(self):
+        self.git("merge", "--no-ff", "-qm", "merge", "dataproduct/demo-x")
+        (self.repo / "sites/bsite/demo-x/kustomization.yaml").write_text("v2-edited-on-main"); self.git("commit", "-qam", "edit")
+        self.assertIn("内容が、承認したものと違います", self.adopt()); self.assertEqual(self.kube.calls, []); self.assertEqual(self.rev(), self.commit)
+
+    def test_application_already_on_main_is_ignored(self):
+        self.kube.apps["dp-bsite-demo-x"]["spec"]["source"]["targetRevision"] = "main"
+        self.assertEqual(self.adopt(), ""); self.assertEqual(self.kube.calls, [])
 
 
 if __name__ == "__main__":

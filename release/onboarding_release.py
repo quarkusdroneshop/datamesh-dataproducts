@@ -69,6 +69,12 @@ class Kube:
             if e.code == 404 and method == "GET": return None
             raise RuntimeError("Application の %s が失敗しました (HTTP %d)" % (method, e.code))
 
+    def list(self, selector):
+        path = "/apis/argoproj.io/v1alpha1/namespaces/%s/applications?labelSelector=%s" % (self.ns, urllib.request.quote(selector))
+        req = urllib.request.Request(self.base + path, headers={"Authorization": "Bearer " + self.token})
+        with urllib.request.urlopen(req, timeout=20, context=self.ctx) as r:
+            return json.loads(r.read().decode()).get("items", [])
+
     def get(self, name): return self._req("GET", name)
     def create(self, obj): return self._req("POST", "", obj)
     def patch(self, name, body): return self._req("PATCH", name, body, "application/merge-patch+json")
@@ -164,10 +170,49 @@ def release_one(a, o, kube, console, log, work):
     return "synced"
 
 
+def adopt_main(o, console, kube, log, work):
+    """Sync 済みで、承認のコミットに固定したままの Application が、main に取り込まれたら、targetRevision を main に付け替える。
+    取り込みは、人が、マージコミットで行う (squash は、固定したコミットが main から辿れなくなるので、付け替えない)。
+    付け替えるのは、そのコミットが main の祖先で、かつ、配備物 (sites/<site>/<名前>/ と dataproduct-<名前>/) の内容が main でも同じときだけ。"""
+    apps = [x for x in kube.list(LABEL) if SHA_RE.match(((x.get("spec") or {}).get("source") or {}).get("targetRevision", "") or "")]
+    if not apps: return
+    bare = os.path.join(work, "main.git")
+    rc, out = sh(["git", "clone", "-q", "--bare", "--filter=blob:none", o["repo_url"], bare], timeout=300)
+    if rc: log("main の取得に失敗しました (付け替えを、次の回に回します): %s" % out.strip()[-120:]); return
+    for x in apps:
+        meta, src = x["metadata"], x["spec"]["source"]
+        commit, path = src["targetRevision"], src.get("path", "")
+        m = re.match(r"^sites/(asite|bsite|csite)/([a-z0-9][a-z0-9-]{0,62})$", path)
+        pid = (meta.get("labels") or {}).get(LABEL, "")
+        if not m or not re.match(r"^[0-9a-f]{6,16}$", pid): continue
+        rc, _ = sh(["git", "merge-base", "--is-ancestor", commit, "refs/heads/main"], cwd=bare)
+        if rc:
+            log("  %s: コミット %s は、まだ main に取り込まれていません (人が、マージコミットで、取り込みます)" % (meta["name"], commit[:7])); continue
+        same = all(sh(["git", "rev-parse", "%s:%s" % (r, d)], cwd=bare)[1].strip() == sh(["git", "rev-parse", "%s:%s" % ("refs/heads/main", d)], cwd=bare)[1].strip()
+                   and sh(["git", "rev-parse", "%s:%s" % (r, d)], cwd=bare)[0] == 0 for r in (commit,) for d in (path, "dataproduct-" + m.group(2)))
+        if not same:
+            log("  %s: main に取り込まれていますが、配備物の内容が、承認したものと違います。固定したままにします (人が確認してください)" % meta["name"]); continue
+        log("  %s: コミット %s が main に取り込まれ、内容も同じです → targetRevision を main に付け替えます" % (meta["name"], commit[:7]))
+        if o["dry_run"]:
+            log("  [DRY_RUN] 付け替えは、しません"); continue
+        kube.patch(meta["name"], {"metadata": {"annotations": {"quarkusdroneshop.io/merged-to-main": commit}}, "spec": {"source": {"targetRevision": "main"}}})
+        try: console.report(pid, "merged", "main に取り込まれました (%s)" % commit[:7])
+        except Exception as e: log("  Console への報告に失敗: %s" % e)
+
+
 def run(o, console, kube, log=print):
     """承認を順に処理する。→ 終了コード (0 = 全部、順調。1 = 止めたものがある)"""
     items = console.approved(o["site"])
     log("承認済み (%s サイト): %d 件%s" % (o["site"], len(items), "  [DRY_RUN]" if o["dry_run"] else ""))
+    code = _release_all(items, o, console, kube, log)
+    work = tempfile.mkdtemp(prefix="onb-main-")
+    try: adopt_main(o, console, kube, log, work)
+    except Exception as e: log("main への付け替えの確認に失敗: %s" % str(e)[:160])
+    finally: shutil.rmtree(work, ignore_errors=True)
+    return code
+
+
+def _release_all(items, o, console, kube, log):
     for a in items:
         work = tempfile.mkdtemp(prefix="onb-")
         try:
