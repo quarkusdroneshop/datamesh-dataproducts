@@ -1,6 +1,6 @@
 # Topic オンボーディングの承認から Sync まで (設計・段階 2)
 
-状態: **段階 2-1 (生成と検査の範囲の拡張) まで実装済み。2-2 以降は設計のみ。** 段階 1 (コミット → 検査 → 結果を承認の画面に出す) は、実機で動作確認済み。
+状態: **段階 2-1・2-2・2-3 (サイト側の処理。dry-run 先行) まで実装済み。2-4 (実際の Sync) は未実施。** 段階 1 (コミット → 検査 → 結果を承認の画面に出す) は、実機で動作確認済み。
 前提となる既存の仕組み: [argocd-release.md](argocd-release.md) (プロダクトごと・サイトごとの Application、検査した版への固定、リリース可否の判定)。
 
 ## 決めたこと
@@ -96,8 +96,8 @@ Console が、依頼の内容と、Registry の元スキーマから、**決定�
 | 段階 | 内容 | 確かめ方 |
 |---|---|---|
 | 2-1 (実装済み) | 生成 (Console `passthrough.py`)・検査の範囲を広げる (`dataproduct-<名前>/`・`sites/<site>/<名前>/`)・生成物を `main` の生成器の出力と比べる・既存の検査 A〜L にかける。J は、依頼が宣言した入力・出力の Topic を、書き手・読み手のある Topic として扱う | Sync なし。ローカルのテストと、DH での依頼 → 検査で確認できる |
-| 2-2 | PII の判定の欄・承認の記録・`GET /api/onboarding/approved` | Console のテストと、DH の画面 |
-| 2-3 | AppProject・Role・Task・CronJob (サイト側)。まず `RELEASE_DRY_RUN=true` | **C サイトだけ**、今の接続情報で確認できる。A・B は、接続情報の更新が要る |
+| 2-2 (実装済み) | PII の判定の欄・承認の記録・`GET /api/onboarding/approved` | Console のテストと、DH の画面 |
+| 2-3 (実装済み) | `release/onboarding_release.py` (Tekton の Task ではなく、CronJob が main から動かす標準ライブラリだけの処理)・`release/onboarding/` (AppProject・Role・CronJob)。初期値は `RELEASE_DRY_RUN=true` | **C サイトだけ**、今の接続情報で確認できる。A・B は、接続情報の更新が要る |
 | 2-4 | 実機で Sync (C サイトで、検証用のプロダクトを 1 つ) | 確認後、削除する (Application・Job・KafkaTopic) |
 
 ## 6. 限界・まだ決めていないこと
@@ -107,3 +107,19 @@ Console が、依頼の内容と、Registry の元スキーマから、**決定�
 - 元の Topic のスキーマが、あとで互換性のない変更をされたとき、コピーのジョブが止まる。この検知は、既存の「スキーマの変更の検知」(変更検知) に任せる。
 - Iceberg・Trino への出力は、作らない (Kafka の出力 Topic だけ)。以前から保留の「A サイト order-events の Iceberg の履歴の重複」の判断とは、独立。
 - B・C・A の 3 サイトのうち、接続情報が有効なのは、今は C だけ (A・B は、再ログインが要る)。
+
+
+## 6. サイト側の導入 (段階 2-3)
+
+`release/onboarding/` (AppProject `dataproducts`・ServiceAccount と Role・CronJob) を、サイトごとに適用する。CronJob は、`main` の `release/onboarding_release.py` を、5 分ごとに動かす (検査のコードも、`main` のもの)。
+
+```bash
+# 1. Secret (Console の APPS_API_TOKEN。値を、画面やログに出さない)
+oc create secret generic console-onboarding-token -n quarkusdroneshop-cicd --from-literal=token="$(oc get secret <APPS_API_TOKEN を持つ Secret> -n datamesh-console -o jsonpath='{.data.<キー>}' | base64 -d)"   # DH から取り、サイトに作る
+# 2. 適用 (SITE は cronjob.yaml で、そのサイトに変えてから)
+oc apply -k release/onboarding/
+# 3. dry-run の確認: Job のログに「承認済み (C サイト): N 件 [DRY_RUN]」と、やることが出る
+# 4. 本番にする: RELEASE_DRY_RUN を false にして、再適用
+```
+
+動きの安全装置: Console が返した内容を、疑って確かめる (名前・コミット・PII・サイト) / ブランチの先頭が、承認したコミットと違えば止める / 同じ名前の、ほかの Application は、上書きしない / Application の削除は、できない / 失敗したら、そこで止めて、Console に報告する (自動のやり直しは、しない)。

@@ -1,0 +1,21 @@
+# Topic オンボーディングで承認されたデータプロダクトの Application が属する AppProject (各サイトの openshift-gitops)。
+# Application を作る権限 (rbac.yaml) が、クラスタ全体への権限にならないよう、範囲を絞る:
+#   リポジトリ = データプロダクトのリポジトリだけ / 配備先 = quarkusdroneshop-demo だけ / リソース = ConfigMap・Job・KafkaTopic だけ (クラスタ全体のリソースは、不可)
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: dataproducts
+  namespace: openshift-gitops
+spec:
+  description: 承認されたデータプロダクト (Topic オンボーディング)
+  sourceRepos:
+    - https://github.com/quarkusdroneshop/datamesh-dataproducts.git
+    - https://github.com/quarkusdroneshop/datamesh-dataproducts
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: quarkusdroneshop-demo
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - { group: "", kind: ConfigMap }
+    - { group: batch, kind: Job }
+    - { group: kafka.strimzi.io, kind: KafkaTopic }

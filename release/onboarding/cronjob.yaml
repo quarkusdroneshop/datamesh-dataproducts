@@ -1,0 +1,41 @@
+# 承認済みオンボーディングを、数分ごとに取りに行って、Sync する (サイトごとに 1 つ。SITE を、そのサイトに変える)。
+# コードは、main の release/onboarding_release.py (検査のコードも、main のもの)。初期値は、RELEASE_DRY_RUN=true (やることを、表示するだけ)。
+# 前提: Secret console-onboarding-token (キー token) = Console の APPS_API_TOKEN。作り方は、docs/onboarding-release-design.md。
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: onboarding-release
+  namespace: quarkusdroneshop-cicd
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 1800
+      template:
+        spec:
+          serviceAccountName: onboarding-release
+          restartPolicy: Never
+          containers:
+            - name: release
+              image: registry.access.redhat.com/ubi9/python-311:latest
+              command: ["/bin/bash", "-c"]
+              args:
+                - |
+                  set -e
+                  export HOME=/tmp
+                  git clone -q --depth=1 "$REPO_URL" /tmp/main
+                  exec python3 -I /tmp/main/release/onboarding_release.py
+              env:
+                - { name: SITE, value: "C" }
+                - { name: RELEASE_DRY_RUN, value: "true" }
+                - { name: REPO_URL, value: "https://github.com/quarkusdroneshop/datamesh-dataproducts.git" }
+                - { name: CONSOLE_URL, value: "https://datamesh-console-datamesh-console.apps.ocp.7pfxz.sandbox213.opentlc.com" }
+                - name: CONSOLE_TOKEN
+                  valueFrom: { secretKeyRef: { name: console-onboarding-token, key: token } }
+              resources:
+                requests: { cpu: 50m, memory: 128Mi }
+                limits: { cpu: 500m, memory: 512Mi }

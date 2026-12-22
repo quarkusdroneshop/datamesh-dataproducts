@@ -1,0 +1,31 @@
+# 承認済みオンボーディングのリリース (CronJob) の権限。ArgoCD の Application の、取得・作成・更新だけ (削除は、できない)。
+# Application を、どの Project に属させるかは、AppProject dataproducts が制限する。
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: onboarding-release
+  namespace: quarkusdroneshop-cicd
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: onboarding-release
+  namespace: openshift-gitops
+rules:
+  - apiGroups: ["argoproj.io"]
+    resources: ["applications"]
+    verbs: ["get", "list", "create", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: onboarding-release
+  namespace: openshift-gitops
+subjects:
+  - kind: ServiceAccount
+    name: onboarding-release
+    namespace: quarkusdroneshop-cicd
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: onboarding-release
