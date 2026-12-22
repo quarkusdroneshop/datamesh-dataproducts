@@ -1,8 +1,0 @@
-# 下書き: onb-src-e2e-test (C サイト) → dataproduct-onb-merge-e2e-test の項目の対応。中身は、人が決めて書く (AI の下書きを入れる場合も、レビュー必須)。
-mapping:
-  sourceTopic: "onb-src-e2e-test"
-  targetTopic: "dataproduct-onb-merge-e2e-test"
-  rules: []        # TODO(人が決める): [{source: <項目>, target: <項目>, transform: <変換>, pii: <true|false>}]
-  # 事前条件 (入力の前提) と事後条件 (出力が必ず満たすこと) も、ここに書く
-  preconditions: []
-  postconditions: []
