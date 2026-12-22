@@ -1,0 +1,18 @@
+# ArgoCD 用 (生成: release/gen_deploy.py。手で直さない)。サイトごとの値は、sites/<site>/<product> にある。
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: quarkusdroneshop-demo
+resources:
+  - deploy/jobs.yaml
+  - deploy/topics.yaml
+configMapGenerator:
+  - name: real-time-sales-trends-sql          # 内容が変わると、名前が変わる → Job が、作り直される
+    files:
+      - flink/sales-trends-job.sql
+  - name: real-time-sales-trends-schemas
+    files:
+      - schema/sales-trend.avsc
+generatorOptions:
+  labels:
+    app.kubernetes.io/part-of: quarkusdroneshop
+    quarkusdroneshop.io/dataproduct: dataproduct-real-time-sales-trends

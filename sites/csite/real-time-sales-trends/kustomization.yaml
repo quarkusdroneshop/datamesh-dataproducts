@@ -1,0 +1,21 @@
+# 生成: release/gen_deploy.py。csite の値 (ocpdeploy.sh の dataproducts_submit_flink_jobs と、同じ)。
+# 注意: order-events / inventory-events を、他サイトから読むには、asite の Registry URL が要る (サイトごとに変わる)。
+#   ORDER_EVENTS_REGISTRY_URL と INVENTORY_EVENTS_REGISTRY_URL を、下の literals に足すこと (ocpdeploy.sh の ASITE_APICURIO_REGISTRY_URL)。
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: quarkusdroneshop-demo
+resources:
+  - ../../../dataproduct-real-time-sales-trends
+generatorOptions:
+  disableNameSuffixHash: true      # Job が、名前で参照する (値が変わっても、Sync で Job が、作り直される)
+configMapGenerator:
+  - name: real-time-sales-trends-site-env
+    literals:
+      - EIGHTY_SIX_TOPIC=shop-bsite.eighty-six
+      - FLINK_REST_HOST=dataproducts-flink-rest
+      - ICEBERG_REST_CATALOG_URL=http://dataproducts-lakekeeper:8181/catalog
+      - INVENTORY_EVENTS_TOPIC=shop-asite.dataproduct-inventory-events
+      - ORDERS_IN_TOPIC=shop-asite.orders-in
+      - ORDERS_UP_TOPIC=shop-bsite.orders-up
+      - ORDER_EVENTS_REGISTRY_URL=http://droneshop-apicurioregistry-kafkasql.quarkusdroneshop-demo.router-default.apps.ocp.5v9sq.sandbox3948.opentlc.com
+      - ORDER_EVENTS_TOPIC=shop-asite.dataproduct-order-events

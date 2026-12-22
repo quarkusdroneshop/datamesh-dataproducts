@@ -30,7 +30,9 @@ SITES = {
     "bsite": {"ORDERS_IN_TOPIC": "shop-asite.orders-in", "ORDERS_UP_TOPIC": "orders-up", "EIGHTY_SIX_TOPIC": "eighty-six",
               "ORDER_EVENTS_TOPIC": "shop-asite.dataproduct-order-events", "INVENTORY_EVENTS_TOPIC": "dataproduct-inventory-events"},
     "csite": {"ORDERS_IN_TOPIC": "shop-asite.orders-in", "ORDERS_UP_TOPIC": "shop-bsite.orders-up", "EIGHTY_SIX_TOPIC": "shop-bsite.eighty-six",
-              "ORDER_EVENTS_TOPIC": "shop-asite.dataproduct-order-events", "INVENTORY_EVENTS_TOPIC": "shop-asite.dataproduct-inventory-events"},
+              "ORDER_EVENTS_TOPIC": "shop-asite.dataproduct-order-events", "INVENTORY_EVENTS_TOPIC": "shop-asite.dataproduct-inventory-events",
+              # order-events を、A のミラーから読むので、A の Registry で読む。URL は Sandbox ごとに変わる (変えたら、再生成する)。
+              "ORDER_EVENTS_REGISTRY_URL": "http://droneshop-apicurioregistry-kafkasql.quarkusdroneshop-demo.router-default.apps.ocp.5v9sq.sandbox3948.opentlc.com"},
 }
 COMMON_ENV = {"ICEBERG_REST_CATALOG_URL": "http://dataproducts-lakekeeper:8181/catalog", "FLINK_REST_HOST": "dataproducts-flink-rest"}
 PY_IMAGE = "registry.access.redhat.com/ubi9/python-311:latest"
