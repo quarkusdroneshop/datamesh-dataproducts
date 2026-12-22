@@ -176,6 +176,25 @@ WHERE rn = 1;
 3. 手順 5: Iceberg の履歴の重複除去。履歴の書き込みジョブ (`order-events-history-to-iceberg`) を止めて行う。トピックには、12/28 ごろまで、重複が残るが、書き込みジョブは、コミット済みの位置から続けるので、読み直さない。
 4. 手順 4: 残した 1 本を含めた、ジョブの入れ替えと、ArgoCD の初回リリース。**古い名前のジョブを、先に、止める** (止めないと、重複が戻る)。別の日。
 
+## 8.4 ドライランの結果と、初回リリースの注意 (2026-12-22)
+
+A で、ドライランを実行した (`test-datamesh-dataproducts-site-dry-r8lj2`、`SITE=asite`、`BASE=8c41f57`、`RELEASE_DRY_RUN=true`)。
+
+| 項目 | 結果 |
+|---|---|
+| 検査 (`--strict`) | エラー 0 件、警告 0 件 |
+| 判定 | **`auto`** (自動 Sync 1 件、人が判断 0 件)。対象は `dp-asite-order-events` |
+| 実行したこと | なし (ドライラン。`oc patch` を表示しただけ) |
+
+**判定が `auto` になる理由:** `BASE` との差が、`flink/` の SQL の読み始めの変更だけで、ゲートの区分では「ジョブの中身だけの変更」に当たる。B のときは、配備の定義 (Job、KafkaTopic) が新しく入ったので、`manual` だった。
+
+**危険:** ゲートは、「古い名前のジョブが、止まらずに、新しいジョブが増える」問題を、見ない。窓の前に、`AUTO_RELEASE=true` で Pipeline を実行すると、古いジョブが動いたまま、Sync が自動で始まり、**3 本目の書き込みが増える。**
+
+**運用で防ぐ (決定):**
+- A の Pipeline の `AUTO_RELEASE` の既定値は `false`。A に、この Pipeline を自動で起動するトリガーは、ない (確認済み)。
+- **初回リリースでは、`AUTO_RELEASE=true` を使わない。** 窓の日は、ArgoCD の画面 (または、Application の `operation` の patch) から、**手動で Sync** する。Pipeline は、検査と判定を見るだけに使う (`RELEASE_DRY_RUN=true`)。
+- 古い名前のジョブ (Kafka 書き込みの 1 本、Iceberg の 2 本) を、**先に止めて**から、Sync する (手順 4)。
+
 ## 9. この手順書が確認していないこと
 
 - 古い 4 本のジョブの `group.id` と、Kafka にコミットされた位置 (手順 2 の #3)。
