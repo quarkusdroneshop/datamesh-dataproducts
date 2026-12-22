@@ -784,7 +784,8 @@ def run(root, repo_root=None, base=None, strict=False, out=print, html_dir=None,
         stmts = check_sql(p, rel(p))
         kind = p.parent.name
         {"flink": flink, "iceberg": iceberg, "trino": trino}.get(kind, {}).__setitem__(rel(p), stmts)
-        if kind not in ("flink", "iceberg", "trino"):
+        # maintenance/ は、一度きりの作業の SQL (ArgoCD の対象外)。構文は、上で検査する。
+        if kind not in ("flink", "iceberg", "trino", "maintenance"):
             warn(rel(p), f"想定外の置き場所です ({kind}/)。flink/ iceberg/ trino/ のどれかに置く")
 
     # Iceberg の表 (全プロダクト共通。Trino のビューが、他のプロダクトの表を読むため)
