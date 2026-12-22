@@ -205,3 +205,33 @@ B には、次が、ない (A には、ある)。順に、用意する:
 - 同じ問題 (`UUID()`) が、ほかのプロダクトにないか: `grep` では、`component-stock-job.sql` だけ (order-events は、すでに、決定的な ID)。
 - `component_stock_current` と `quantity-*` の、再起動時の読み直しの影響の詳細 (upsert のため、小さいと見ている)。
 - 実機での動作 (`argocd-release.md` の「確認していないこと」と同じ)。
+
+## 12. 実施の記録 (B、2026-12-22)
+
+実施した順序と、手順書からの違い。
+
+| 順 | 内容 | 結果 |
+|---|---|---|
+| 1 | 控え: トピックとグループのオフセット、KafkaTopic の設定 (スクラッチパッド)、36 件の内訳 (CSV)、下流の行数 | 末尾の合計 4,047 (B/A/C)。下流: turnover 14 / risk 5 / current 18 |
+| 2 | B の 12 本を止める (Kafka のみ 7 本は cancel、Iceberg 5 本はセーブポイント付き) | 動いているのは、触らない 4 本だけ |
+| 3 | Iceberg: `component_stock_events_dedup` (36 行) を作り、3 表を `_backup` に改名して、空の表を作り直す | events 0 / backup 4,047 / dedup 36、turnover 0 / 14、risk 0 / 5 |
+| 4 | B のトピック `dataproduct-inventory-events` を作り直し、読み手のグループ 3 つを削除 | 10 パーティション、RF 3、末尾 0 |
+| 5 | A と C の `shop-bsite.dataproduct-inventory-events` を削除 | MM2 が、空で作り直した (Pod の再起動は不要) |
+| 6 | 36 件の書き戻し (`maintenance/reseed-stock-events-from-iceberg.sql`、一度きりの Pod) | 末尾 36、ジョブ FINISHED |
+| 6.5 | `inventory_turnover` を作り直し、A と C のミラーを削除。analytics の 6 本を、一度きりの Pod で投入 | 6 本 RUNNING |
+| 7 | B の Pipeline のドライラン (`SITE=bsite`) → manual → `dp-bsite-inventory-event` を手動 Sync | Synced / Healthy。新しい 5 本 RUNNING、チェックポイント 10 秒 |
+| 8 | 確認 | トピック 36、Iceberg `component_stock_events` 36 (重複なし)。turnover の restock 合計 594 (重複込み) → 0 から再計算。risk 5 → 1 から再計算 |
+
+### 手順書からの違い
+
+- **Kafka の全件の保存は、取らなかった。** Avro のバイナリは、コンソールのコンシューマーで書き出すと、再投入に使えない。控えは、Iceberg の `component_stock_events_backup` (4,047 行) と、A・C のミラー (手順 5 まで) だった。
+- **zsh では、コマンドを変数に入れて、`$KT --delete …` と書くと、実行されない** (単語に分割されない)。関数で書く。この手順で、A と C のミラーの削除が、一度、実行されないまま「完了」と表示された。削除の確認は、一覧で行う。
+- **`inventory-analytics` の再投入は、`ocpdeploy.sh` ではなく、一度きりの Pod** (`flink_submit.sh` と同じ処理) で行った。Registry は、在庫が B 自身、注文が A (`ORDER_EVENTS_REGISTRY_URL`)。
+- **`inventory_turnover` (追記のトピック) は、作り直した。** `dataproduct-stockout-risk` (圧縮) は、キーごとに上書きされるので、そのまま。
+- B の Pipeline、Task、`dp-common`、`dp-bsite-inventory-event` は、この実施で、初めて B に入れた (手順 6.6)。
+
+### 未了
+
+- `inventory-analytics` は、ArgoCD の管理外のまま。管理に入れるかは、別の判断。
+- 退避した表 (`component_stock_events_backup`、`_dedup`、`inventory_turnover_backup`、`stockout_risk_backup`) の削除の時期は、あなたの判断。
+- turnover と risk が、時間窓の経過で、増えていくこと (数時間後) の確認。
