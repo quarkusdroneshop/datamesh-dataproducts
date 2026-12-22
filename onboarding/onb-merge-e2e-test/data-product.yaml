@@ -1,0 +1,24 @@
+apiVersion: dataproduct.io/v1alpha1
+kind: DataProduct
+metadata:
+  name: onb-merge-e2e-test
+  domain: sales
+  owner: "group:verify-team"
+  tags: [kafka, topic-onboarding]
+spec:
+  purpose: "main への付け替えの検証用"
+  visibility: internal-restricted
+  inputs:
+    - kind: kafka-topic
+      site: C
+      topic: "onb-src-e2e-test"
+  outputs:
+    - kind: kafka-topic
+      topic: "dataproduct-onb-merge-e2e-test"
+      schema_compatibility: BACKWARD
+  pii:
+    contains_pii: no      # unknown のままではマージしない (人が決める)
+  sla:
+    freshness_seconds: null    # 人が決める
+    availability_percent: null    # 人が決める
+  existing_consumers: []

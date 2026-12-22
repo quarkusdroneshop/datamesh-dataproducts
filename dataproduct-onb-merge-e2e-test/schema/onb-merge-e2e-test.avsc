@@ -1,0 +1,15 @@
+{
+  "type": "record",
+  "name": "OnbSrc",
+  "namespace": "io.quarkusdroneshop.test",
+  "fields": [
+    {
+      "name": "id",
+      "type": "string"
+    },
+    {
+      "name": "qty",
+      "type": "int"
+    }
+  ]
+}
