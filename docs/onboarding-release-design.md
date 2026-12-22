@@ -114,8 +114,9 @@ Console が、依頼の内容と、Registry の元スキーマから、**決定�
 `release/onboarding/` (AppProject `dataproducts`・ServiceAccount と Role・CronJob) を、サイトごとに適用する。CronJob は、`main` の `release/onboarding_release.py` を、5 分ごとに動かす (検査のコードも、`main` のもの)。
 
 ```bash
-# 1. Secret (Console の APPS_API_TOKEN。値を、画面やログに出さない)
-oc create secret generic console-onboarding-token -n quarkusdroneshop-cicd --from-literal=token="$(oc get secret <APPS_API_TOKEN を持つ Secret> -n datamesh-console -o jsonpath='{.data.<キー>}' | base64 -d)"   # DH から取り、サイトに作る
+# 1. Secret (Console の APPS_API_TOKEN = DH の Secret datamesh-console-apps のキー token。値を、画面やログに出さない)
+TOKEN=$(KUBECONFIG=<DH の kubeconfig> oc get secret datamesh-console-apps -n datamesh-console -o jsonpath='{.data.token}' | base64 -d)
+oc create secret generic console-onboarding-token -n quarkusdroneshop-cicd --from-literal=token="$TOKEN"   # KUBECONFIG は、そのサイトのもの
 # 2. 適用 (SITE は cronjob.yaml で、そのサイトに変えてから)
 oc apply -k release/onboarding/
 # 3. dry-run の確認: Job のログに「承認済み (C サイト): N 件 [DRY_RUN]」と、やることが出る
