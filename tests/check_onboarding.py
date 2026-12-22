@@ -11,6 +11,7 @@ Developer Hub のテンプレートが、onboarding/<名前>/ に書いた内容
   checks[].level: ok | warn (人が決める点など。止めない) | ng (止める)
 """
 import argparse
+import importlib.util
 import json
 import re
 import subprocess
@@ -136,8 +137,13 @@ def _git(args, cwd):
     return p.returncode, (p.stdout or "") + (p.stderr or "")
 
 
-def check_scope(rep, branch, name, base_ref):
-    prefix = "onboarding/%s/" % name
+SITE_DIR = {"A": "asite", "B": "bsite", "C": "csite"}
+
+
+def check_scope(rep, branch, name, base_ref, site="B"):
+    # 依頼の定義と、全項目コピーの配備物 (Console が生成する) だけ
+    prefixes = ("onboarding/%s/" % name, "dataproduct-%s/" % name, "sites/%s/%s/" % (SITE_DIR.get(site, "x"), name))
+    prefix = prefixes[0]
     rc, out = _git(["fetch", "-q", "--depth=50", "origin", "+refs/heads/main:refs/remotes/origin/main"], branch)       # main との比較元を、ブランチ側に用意する (ブランチだけの clone でも、origin/main を作る)
     rc, mb = _git(["merge-base", base_ref, "HEAD"], branch)
     if rc != 0:
@@ -145,11 +151,11 @@ def check_scope(rep, branch, name, base_ref):
         return
     rc, out = _git(["diff", "--name-only", mb.strip(), "HEAD"], branch)
     files = [x for x in out.splitlines() if x.strip()]
-    outside = [f for f in files if not f.startswith(prefix)]
+    outside = [f for f in files if not f.startswith(prefixes)]
     if rc != 0: rep.ng("scope", "変更が、依頼のディレクトリだけに収まる", "差分を取れません: " + out[:100])
     elif not files: rep.ng("scope", "変更が、依頼のディレクトリだけに収まる", "変更がありません")
     elif outside: rep.ng("scope", "変更が、依頼のディレクトリだけに収まる", "範囲外: " + ", ".join(outside[:5]))
-    else: rep.ok("scope", "変更が、依頼のディレクトリだけに収まる", "%d ファイル (%s)" % (len(files), prefix))
+    else: rep.ok("scope", "変更が、依頼のディレクトリだけに収まる", "%d ファイル (%s)" % (len(files), ", ".join(prefixes)))
 
 
 def check_product(rep, branch, a):
@@ -184,6 +190,38 @@ def check_product(rep, branch, a):
         rep.warn("sla", "SLA が決まっている", "未設定のまま。レビューで、人が決める")
     else:
         rep.ok("sla", "SLA が決まっている")
+
+
+def _load_gen_deploy(main):
+    spec = importlib.util.spec_from_file_location("main_gen_deploy", str(Path(main) / "release" / "gen_deploy.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def check_generated(rep, branch, main, a):
+    """全項目コピーの配備物 (dataproduct-<名前>/) があるときだけ。main の生成器の出力と、一致すること (手で直した・古い生成器の出力を、止める)"""
+    product = "dataproduct-%s" % a.name
+    pdir = Path(branch) / product
+    if not pdir.is_dir():
+        rep.warn("generated", "全項目コピーの配備物が、生成器の出力と一致する", "配備物がありません (定義と雛形だけ。Sync しても、動くものはありません)"); return
+    need = [pdir / "schema" / ("%s.avsc" % a.name), pdir / "flink" / ("%s-copy.sql" % a.name), pdir / "deploy" / "topics.yaml"]
+    miss = [str(p.relative_to(branch)) for p in need if not p.is_file()]
+    if miss:
+        rep.ng("generated", "全項目コピーの配備物が、生成器の出力と一致する", "足りないファイル: " + ", ".join(miss)); return
+    if not main or not (Path(main) / "release" / "gen_deploy.py").is_file():
+        rep.warn("generated", "全項目コピーの配備物が、生成器の出力と一致する", "main の生成器が見つかりません (未確認)"); return
+    try:
+        gen = _load_gen_deploy(main).generate(product, [SITE_DIR[a.site]], topics=True, root=Path(branch))
+    except BaseException as e:                  # SystemExit も含む
+        rep.ng("generated", "全項目コピーの配備物が、生成器の出力と一致する", "生成器が失敗しました: %s" % str(e)[:100]); return
+    diff = []
+    for path, text in gen.items():
+        rel = str(Path(path).relative_to(branch))
+        if not Path(path).is_file(): diff.append(rel + " (無い)")
+        elif Path(path).read_text(encoding="utf-8") != text: diff.append(rel + " (内容が違う)")
+    if diff: rep.ng("generated", "全項目コピーの配備物が、生成器の出力と一致する", " / ".join(diff[:4]))
+    else: rep.ok("generated", "全項目コピーの配備物が、生成器の出力と一致する", "%d ファイル" % len(gen))
 
 
 def check_sensitive(rep, branch, name):
@@ -246,10 +284,11 @@ def main(argv=None):
     if not NAME_RE.match(a.name):
         rep.ng("name", "名前の形式", a.name[:60])
     else:
-        check_scope(rep, a.branch, a.name, a.base_ref)
+        check_scope(rep, a.branch, a.name, a.base_ref, a.site)
         check_product(rep, a.branch, a)
         check_sensitive(rep, a.branch, a.name)
         check_registry(rep, a)
+        check_generated(rep, a.branch, a.main, a)
         if a.main: check_existing_gate(rep, a.branch, a.main)
     res = rep.result()
     for c in res["checks"]:

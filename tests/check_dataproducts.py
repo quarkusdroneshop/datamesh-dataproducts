@@ -730,11 +730,30 @@ def _strip_prefix(topic):
     return re.sub(r"^shop-[a-z0-9]+\.", "", topic)
 
 
-def check_topics(kafka_tables):
+def onboarding_topics(root):
+    """Topic オンボーディングの依頼 (onboarding/<名前>/data-product.yaml) が宣言した、入力と出力の Topic。
+    入力 = 既存の Topic (書き手は、このリポジトリの外のことがある)。出力 = 外部に公開する Topic (読み手は、このリポジトリの外)。
+    → (入力の集合, 出力の集合)。読めない定義は、無視する (その検査は、check_onboarding.py がする)"""
+    ins, outs = set(), set()
+    try:
+        import check_onboarding
+        for f in sorted((Path(root) / "onboarding").glob("*/data-product.yaml")):
+            try:
+                sp = check_onboarding.parse_yaml(f.read_text(encoding="utf-8")).get("spec") or {}
+            except Exception:
+                continue
+            ins |= {x.get("topic") for x in sp.get("inputs") or [] if isinstance(x, dict) and x.get("topic")}
+            outs |= {x.get("topic") for x in sp.get("outputs") or [] if isinstance(x, dict) and x.get("topic")}
+    except ImportError:
+        pass
+    return ins, outs
+
+
+def check_topics(kafka_tables, onboarding=(frozenset(), frozenset())):
     """J. kafka_tables: [(file, 表名, topic, subject, 書き込む側か, 派生か)]"""
     produced = {VAR_TOPICS.get(t, t) for _, _, t, _, sink, _ in kafka_tables if sink}
-    produced |= {VAR_TOPICS.get(t, t) for t in APP_TOPICS_PRODUCED}
-    consumed = {VAR_TOPICS.get(t, t) for _, _, t, _, sink, _ in kafka_tables if not sink} | APP_TOPICS_CONSUMED
+    produced |= {VAR_TOPICS.get(t, t) for t in APP_TOPICS_PRODUCED} | set(onboarding[0])
+    consumed = {VAR_TOPICS.get(t, t) for _, _, t, _, sink, _ in kafka_tables if not sink} | APP_TOPICS_CONSUMED | set(onboarding[1])
     subjects, writers = {}, {}
     for f, name, topic, subject, sink, derived in kafka_tables:
         key = VAR_TOPICS.get(topic, topic)
@@ -910,7 +929,7 @@ def run(root, repo_root=None, base=None, strict=False, out=print, html_dir=None,
 
     # J. トピックのつながり
     _cur[0] = "J"
-    check_topics(kafka_tables)
+    check_topics(kafka_tables, onboarding_topics(root))
     # G. スキーマの複製
     _cur[0] = "G"
     n_copies = check_copies(root, repo_root, avros) if repo_root.exists() else 0

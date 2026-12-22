@@ -113,5 +113,65 @@ class T(unittest.TestCase):
         self.assertEqual(d["metadata"]["tags"], ["kafka", "topic-onboarding"])
 
 
+class TestGenerated(T):
+    """全項目コピーの配備物 (dataproduct-<名前>/ と sites/) の検査。main の生成器 (release/gen_deploy.py) の出力と、一致すること"""
+    REPO = Path(__file__).resolve().parent.parent
+
+    def make_product(self):
+        sys.path.insert(0, str(self.REPO / "release"))
+        import gen_deploy
+        pd = self.b / "dataproduct-demo-x"
+        for rel, text in (("schema/demo-x.avsc", '{"type":"record","name":"R","fields":[{"name":"id","type":"string"}]}\n'),
+                          ("flink/demo-x-copy.sql", "SELECT 1;\n"), ("deploy/topics.yaml", "kind: KafkaTopic\n")):
+            (pd / rel).parent.mkdir(parents=True, exist_ok=True); (pd / rel).write_text(text)
+        for path, text in gen_deploy.generate("dataproduct-demo-x", ["bsite"], topics=True, root=self.b).items():
+            path.parent.mkdir(parents=True, exist_ok=True); path.write_text(text)
+
+    def run_with_main(self, **kw):
+        (self.p / "data-product.yaml").write_text(PRODUCT)
+        git(self.b, "add", "-A"); git(self.b, "commit", "-q", "--allow-empty", "-m", "c")
+        import io, contextlib
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            C.main(["--branch", str(self.b), "--main", str(self.REPO), "--name", "demo-x", "--site", "B", "--source-topic", "orders-in", "--compat", "BACKWARD"])
+        return {c["id"]: c for c in json.loads(buf.getvalue().strip().splitlines()[-1])["checks"]}
+
+    def test_generated_files_match_generator(self):
+        self.make_product()
+        r = self.run_with_main()
+        self.assertEqual(r["scope"]["level"], "ok"); self.assertEqual(r["generated"]["level"], "ok")
+
+    def test_edited_generated_file_is_blocked(self):
+        self.make_product()
+        f = self.b / "dataproduct-demo-x" / "deploy" / "jobs.yaml"
+        f.write_text(f.read_text() + "# 手で足した\n")
+        self.assertEqual(self.run_with_main()["generated"]["level"], "ng")
+
+    def test_missing_input_file_is_blocked(self):
+        self.make_product()
+        (self.b / "dataproduct-demo-x" / "deploy" / "topics.yaml").unlink()
+        self.assertEqual(self.run_with_main()["generated"]["level"], "ng")
+
+    def test_no_generated_product_is_a_warning(self):
+        self.assertEqual(self.run_with_main()["generated"]["level"], "warn")
+
+    def test_other_site_directory_is_outside_scope(self):
+        self.make_product()
+        (self.b / "sites" / "asite" / "demo-x").mkdir(parents=True)
+        (self.b / "sites" / "asite" / "demo-x" / "kustomization.yaml").write_text("x: 1\n")
+        self.assertEqual(self.run_with_main()["scope"]["level"], "ng")        # 依頼のサイト (B) 以外は、範囲外
+
+
+class TestOnboardingTopics(unittest.TestCase):
+    def test_declared_topics_are_collected(self):
+        import check_dataproducts as D
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "onboarding" / "demo-x"; p.mkdir(parents=True)
+            (p / "data-product.yaml").write_text(PRODUCT)
+            (Path(d) / "onboarding" / "broken").mkdir(); (Path(d) / "onboarding" / "broken" / "data-product.yaml").write_text("::: not yaml\n  - [")
+            ins, outs = D.onboarding_topics(d)
+        self.assertEqual((ins, outs), ({"orders-in"}, {"dataproduct-demo-x"}))
+
+
 if __name__ == "__main__":
     unittest.main()
