@@ -38,7 +38,11 @@ CREATE TABLE order_events_src (
     'topic' = '${ORDER_EVENTS_TOPIC}',
     'properties.bootstrap.servers' = '${KAFKA_BOOTSTRAP_URLS}',
     'properties.group.id' = 'sales-trends-flink',
-    'scan.startup.mode' = 'earliest-offset',
+    -- 初回リリースだけ: 古いジョブがコミットした位置から続ける (earliest だと、全件を読み直して、集計の結果が、
+    -- Kafka と Iceberg に、重複して入る)。docs/runbook-order-events-asite-first-release.md と同じ考え方。
+    -- 次のリリースで earliest-offset に戻すかは、別に決める。位置が無いときだけ、earliest から読む。
+    'scan.startup.mode' = 'group-offsets',
+    'properties.auto.offset.reset' = 'earliest',
     -- データが疎らな(あるいは全く来ない)パーティションが1つでもあると、
     -- そのパーティションの watermark が進まず全体の event-time watermark が
     -- そこでブロックされ、TUMBLE ウィンドウが永久に close/emit されなくなる
@@ -168,7 +172,11 @@ CREATE TABLE order_events_src_for_iceberg (
     'topic' = '${ORDER_EVENTS_TOPIC}',
     'properties.bootstrap.servers' = '${KAFKA_BOOTSTRAP_URLS}',
     'properties.group.id' = 'sales-trends-flink-iceberg',
-    'scan.startup.mode' = 'earliest-offset',
+    -- 初回リリースだけ: 古いジョブがコミットした位置から続ける (earliest だと、全件を読み直して、集計の結果が、
+    -- Kafka と Iceberg に、重複して入る)。docs/runbook-order-events-asite-first-release.md と同じ考え方。
+    -- 次のリリースで earliest-offset に戻すかは、別に決める。位置が無いときだけ、earliest から読む。
+    'scan.startup.mode' = 'group-offsets',
+    'properties.auto.offset.reset' = 'earliest',
     -- データが疎らな(あるいは全く来ない)パーティションが1つでもあると、
     -- そのパーティションの watermark が進まず全体の event-time watermark が
     -- そこでブロックされ、TUMBLE ウィンドウが永久に close/emit されなくなる
