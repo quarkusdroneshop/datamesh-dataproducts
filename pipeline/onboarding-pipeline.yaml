@@ -55,17 +55,40 @@ spec:
       workspaces:
         - {name: output, workspace: shared-workspace}
 
+    # 共通の git-clone は、既定のブランチだけを取得してから切り替える。別のブランチ (dataproduct/<名前>) は、見つからない。ここでは、ブランチを指定して取得する
     - name: clone-branch
       runAfter: [clone-main]
       params:
-        - {name: url, value: $(params.GIT_URL)}
-        - {name: revision, value: $(params.BRANCH)}
-        - {name: subdirectory, value: branch}
-        - {name: deleteExisting, value: "true"}
-        - {name: depth, value: "50"}
-      taskRef: {kind: Task, name: git-clone}
+        - {name: GIT_URL, value: $(params.GIT_URL)}
+        - {name: BRANCH, value: $(params.BRANCH)}
       workspaces:
         - {name: output, workspace: shared-workspace}
+      taskSpec:
+        params:
+          - {name: GIT_URL, type: string}
+          - {name: BRANCH, type: string}
+        workspaces:
+          - name: output
+        results:
+          - name: commit
+            description: 検査するブランチの先頭のコミット
+        steps:
+          - name: clone
+            image: registry.access.redhat.com/ubi9/python-311:latest
+            workingDir: $(workspaces.output.path)
+            env:
+              - {name: P_URL, value: $(params.GIT_URL)}
+              - {name: P_BRANCH, value: $(params.BRANCH)}
+              - {name: HOME, value: /tmp}
+            script: |
+              #!/usr/bin/env bash
+              set -euo pipefail
+              # ブランチ名は、dataproduct/<名前> の形だけ (オプションに見える名前を、git に渡さない)
+              [[ "$P_BRANCH" =~ ^dataproduct/[a-z0-9][a-z0-9-]{0,62}$ ]] || { echo "ブランチ名が、dataproduct/<名前> の形ではありません"; exit 1; }
+              rm -rf branch
+              git clone --quiet --depth=50 --branch "$P_BRANCH" -- "$P_URL" branch
+              git -C branch rev-parse HEAD | tr -d '\n' > "$(results.commit.path)"
+              echo "検査するコミット: $(cat "$(results.commit.path)")"
 
     - name: check
       runAfter: [clone-branch]

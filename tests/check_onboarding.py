@@ -138,7 +138,7 @@ def _git(args, cwd):
 
 def check_scope(rep, branch, name, base_ref):
     prefix = "onboarding/%s/" % name
-    rc, out = _git(["fetch", "-q", "--depth=50", "origin", "main"], branch)       # main との比較元を、ブランチ側に用意する
+    rc, out = _git(["fetch", "-q", "--depth=50", "origin", "+refs/heads/main:refs/remotes/origin/main"], branch)       # main との比較元を、ブランチ側に用意する (ブランチだけの clone でも、origin/main を作る)
     rc, mb = _git(["merge-base", base_ref, "HEAD"], branch)
     if rc != 0:
         rep.ng("scope", "変更が、依頼のディレクトリだけに収まる", "main との共通の祖先を見つけられません (比べられないので、止めます)")
