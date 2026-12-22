@@ -33,6 +33,7 @@ spec:
                 - { name: SITE, value: "C" }
                 - { name: RELEASE_DRY_RUN, value: "true" }
                 - { name: REPO_URL, value: "https://github.com/quarkusdroneshop/datamesh-dataproducts.git" }
+                - { name: REGISTRY_URL, value: "http://droneshop-apicurioregistry-kafkasql-service.quarkusdroneshop-demo.svc:8080" }   # そのサイトの Registry (クラスタ内)。検査 (スキーマの有無・互換性ルール) に使う
                 - { name: CONSOLE_URL, value: "https://datamesh-console-datamesh-console.apps.ocp.7pfxz.sandbox213.opentlc.com" }
                 - name: CONSOLE_TOKEN
                   valueFrom: { secretKeyRef: { name: console-onboarding-token, key: token } }
