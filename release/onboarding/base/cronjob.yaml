@@ -1,4 +1,4 @@
-# 承認済みオンボーディングを、数分ごとに取りに行って、Sync する (サイトごとに 1 つ。SITE を、そのサイトに変える)。
+# 承認済みオンボーディングを、数分ごとに取りに行って、Sync する (サイトごとに 1 つ。SITE は、overlays/<site>/ が、そのサイトに変える)。
 # コードは、main の release/onboarding_release.py (検査のコードも、main のもの)。初期値は、RELEASE_DRY_RUN=true (やることを、表示するだけ)。
 # 前提: Secret console-onboarding-token (キー token) = Console の APPS_API_TOKEN。作り方は、docs/onboarding-release-design.md。
 apiVersion: batch/v1

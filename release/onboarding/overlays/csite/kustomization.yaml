@@ -1,0 +1,11 @@
+# C サイト用。適用: oc apply -k release/onboarding/overlays/csite/   (Secret console-onboarding-token を作ったあと。作り方は docs/onboarding-release-design.md)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+patches:
+  - target: {kind: CronJob, name: onboarding-release}
+    patch: |-
+      - op: replace
+        path: /spec/jobTemplate/spec/template/spec/containers/0/env/0/value
+        value: "C"

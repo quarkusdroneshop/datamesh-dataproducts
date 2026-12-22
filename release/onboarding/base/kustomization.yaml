@@ -1,4 +1,4 @@
-# 適用: oc apply -k release/onboarding/   (各サイト。SITE は cronjob.yaml で、そのサイトに変える)
+# 直接は適用しない。サイトごとの overlays/<site>/ を適用する (SITE が、サイトごとに違う)
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:

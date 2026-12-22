@@ -111,14 +111,14 @@ Console が、依頼の内容と、Registry の元スキーマから、**決定�
 
 ## 6. サイト側の導入 (段階 2-3)
 
-`release/onboarding/` (AppProject `dataproducts`・ServiceAccount と Role・CronJob) を、サイトごとに適用する。CronJob は、`main` の `release/onboarding_release.py` を、5 分ごとに動かす (検査のコードも、`main` のもの)。
+`release/onboarding/base/` (AppProject `dataproducts`・ServiceAccount と Role・CronJob) を、サイトごとの `release/onboarding/overlays/<asite|bsite|csite>/` (SITE だけが違う) で適用する。AppProject と Role は、Secret が無くても適用できる (CronJob は、Secret が無いと Pod が起動しないので、Secret を作ってから)。CronJob は、`main` の `release/onboarding_release.py` を、5 分ごとに動かす (検査のコードも、`main` のもの)。
 
 ```bash
 # 1. Secret (Console の APPS_API_TOKEN = DH の Secret datamesh-console-apps のキー token。値を、画面やログに出さない)
 TOKEN=$(KUBECONFIG=<DH の kubeconfig> oc get secret datamesh-console-apps -n datamesh-console -o jsonpath='{.data.token}' | base64 -d)
 oc create secret generic console-onboarding-token -n quarkusdroneshop-cicd --from-literal=token="$TOKEN"   # KUBECONFIG は、そのサイトのもの
-# 2. 適用 (SITE は cronjob.yaml で、そのサイトに変えてから)
-oc apply -k release/onboarding/
+# 2. 適用 (サイトごとの overlay。例: A サイト)
+oc apply -k release/onboarding/overlays/asite/
 # 3. dry-run の確認: Job のログに「承認済み (C サイト): N 件 [DRY_RUN]」と、やることが出る
 # 4. 本番にする: RELEASE_DRY_RUN を false にして、再適用
 ```
