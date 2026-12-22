@@ -1,6 +1,6 @@
 # 手順書: C サイトの 3 プロダクトの初回リリース (ArgoCD)
 
-状態: **準備済み。窓 (手順 3) は、未実施。** 各手順は、実行の前に、人の承認が要る。
+状態: **実施済み (2026-12-22)。** 実施記録は §7。
 対象: C サイト (`quarkusdroneshop-demo`)。Application `dp-csite-real-time-sales-trends`、`dp-csite-assembly-lead-time-qdca10`、`dp-csite-assembly-lead-time-qdca10pro` (手動 Sync、`OutOfSync` のまま)。
 関連: `runbook-order-events-asite-first-release.md` (A)、`runbook-inventory-event-bsite-first-release.md` (B)。
 
@@ -96,3 +96,16 @@ trino --server https://dataproducts-trino-quarkusdroneshop-demo.apps.ocp.rs8bq.s
 - **A のトピックの二重の期間 (12/14 ごろ以降) の集計**は、重複の分だけ大きい可能性がある。`DISTINCT` では、直らない。A のトピックが、12/28 ごろにきれいになったあと、再計算するかを、判断する。
 - 3 つの Application の Sync が、互いに干渉しないこと (トピックは、プロダクトごとに分けた)。
 - 実機での動作。
+
+## 7. 実施記録 (2026-12-22、UTC)
+
+- 事前確認: C の Trino に書き込み権限があることを、`CREATE TABLE` / `DROP TABLE` で確認した。
+- 04:41 に窓を始める予定だったが、C のログインの期限が切れていて、再ログイン後の 05:02 から開始した。
+- 状態の記録: 6 本が `RUNNING`、4 つの group の遅れは 0 (入力の終端 685)。
+- 05:05:09 (5 分境界の 9 秒後) に、6 本を、セーブポイント付きで止めた。05:06:29 に、6 本とも `FINISHED`。
+- Trino で、4 つの表を `SELECT DISTINCT` で作り直した。行数は、`sales_trends_5m` 138、`sales_trends_daily` 138、`qdca10_lead_time` 108、`qdca10pro_lead_time` 44 (期待どおり)。元の表は `_backup` に改名して残した (160 / 160 / 116 / 45)。
+- 手動 Sync を、`dp-csite-real-time-sales-trends`、`dp-csite-assembly-lead-time-qdca10`、`dp-csite-assembly-lead-time-qdca10pro` の順に実施。3 つとも `Synced / Healthy`。新しい 6 本が `RUNNING`。窓は、約 25 分 (再ログインの待ちを除く)。
+- 確認: チェックポイントは失敗 0 (売上トレンド 4 本は 132〜133 回)、4 つの group の遅れは 0。
+- 新しい注文のあと、`sales_trends_5m` 138→139 (窓 50→51)、`sales_trends_daily` 138→139、`qdca10_lead_time` 108→109 (商品 106→107)。行数と種類の数が揃い、重複は出ていない。`qdca10pro_lead_time` は、この間に注文がなく、44 のまま。
+- 古い `_backup` 表 (4 つ) は、残してある。削除の時期は、人が決める。
+- 戻す必要は、なかった。
