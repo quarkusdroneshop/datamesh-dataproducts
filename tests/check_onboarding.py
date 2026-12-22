@@ -153,7 +153,13 @@ def check_scope(rep, branch, name, base_ref, site="B"):
     files = [x for x in out.splitlines() if x.strip()]
     outside = [f for f in files if not f.startswith(prefixes)]
     if rc != 0: rep.ng("scope", "変更が、依頼のディレクトリだけに収まる", "差分を取れません: " + out[:100])
-    elif not files: rep.ng("scope", "変更が、依頼のディレクトリだけに収まる", "変更がありません")
+    elif not files:
+        rc2, head = _git(["rev-parse", "HEAD"], branch)
+        if rc2 == 0 and head.strip() == mb.strip():
+            # すでに main に取り込まれている (マージを、Sync より先にした)。範囲は、承認の前の検査 (同じコミット) で確かめ済み。
+            # 承認の記録のコミットと、ブランチの先頭が同じことは、サイト側が、別に確かめる
+            rep.warn("scope", "変更が、依頼のディレクトリだけに収まる", "すでに main に取り込まれています (範囲は、承認の前の検査で確認済み)")
+        else: rep.ng("scope", "変更が、依頼のディレクトリだけに収まる", "変更がありません")
     elif outside: rep.ng("scope", "変更が、依頼のディレクトリだけに収まる", "範囲外: " + ", ".join(outside[:5]))
     else: rep.ok("scope", "変更が、依頼のディレクトリだけに収まる", "%d ファイル (%s)" % (len(files), ", ".join(prefixes)))
 

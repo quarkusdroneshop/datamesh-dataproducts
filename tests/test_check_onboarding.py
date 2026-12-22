@@ -162,6 +162,19 @@ class TestGenerated(T):
         self.assertEqual(self.run_with_main()["scope"]["level"], "ng")        # 依頼のサイト (B) 以外は、範囲外
 
 
+class TestAlreadyMerged(T):
+    def test_branch_already_merged_into_main_is_warning_not_blocked(self):
+        (self.p / "data-product.yaml").write_text(PRODUCT)
+        git(self.b, "add", "-A"); git(self.b, "commit", "-q", "-m", "c")
+        o = Path(self.d.name) / "origin"; git(o, "fetch", "-q", str(self.b), "dataproduct/demo-x"); git(o, "merge", "-q", "--ff-only", "FETCH_HEAD")  # ブランチの先頭が、main に取り込み済み (Sync より先にマージした)
+        import io, contextlib
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            C.main(["--branch", str(self.b), "--name", "demo-x", "--site", "B", "--source-topic", "orders-in", "--compat", "BACKWARD"])
+        r = {c["id"]: c for c in json.loads(buf.getvalue().strip().splitlines()[-1])["checks"]}
+        self.assertEqual(r["scope"]["level"], "warn"); self.assertIn("取り込まれて", r["scope"]["detail"])
+
+
 class TestOnboardingTopics(unittest.TestCase):
     def test_declared_topics_are_collected(self):
         import check_dataproducts as D
