@@ -1,0 +1,124 @@
+# Topic オンボーディングの依頼 (ブランチ dataproduct/<名前>) の検査。Developer Hub のテンプレートが、コミットしたあとに、Datamesh Console が起動する。
+# 検査のコードは、ブランチではなく main から取る (ブランチの書き換えで、検査を弱められないように)。クラスタにも、データにも、触れない (読み取りだけ)。
+# 結果 (report) は、Console が読んで、承認の画面に出す。検査が走り切れば、Pipeline は成功になる。合否は、report の ok で見る。
+# 前提: 共通の Task (git-clone) が、quarkusdroneshop-cicd に入っていること。
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: test-dataproduct-onboarding
+  namespace: quarkusdroneshop-cicd
+  labels:
+    app: datamesh-dataproducts
+    app.kubernetes.io/instance: dataproduct-onboarding
+    app.kubernetes.io/part-of: quarkusdroneshop
+spec:
+  params:
+    - name: GIT_URL
+      type: string
+      default: https://github.com/nmushino/datamesh-dataproducts
+    - name: BRANCH
+      type: string
+      description: 検査するブランチ (dataproduct/<名前>)
+    - name: NAME
+      type: string
+      description: データプロダクト名 (依頼の内容。ブランチの中身と一致するか確かめる)
+    - name: SITE
+      type: string
+      description: 依頼のサイト (A/B/C)
+    - name: SOURCE_TOPIC
+      type: string
+    - name: COMPAT
+      type: string
+      default: BACKWARD
+    - name: REGISTRY_URL
+      type: string
+      default: ""
+      description: 元のスキーマを確かめる Apicurio の URL。空なら、未確認 (警告) にする
+  results:
+    - name: commit
+      description: 検査したコミット
+      value: $(tasks.clone-branch.results.commit)
+    - name: report
+      description: 検査の結果 (JSON。ok / summary / checks)
+      value: $(tasks.check.results.report)
+  workspaces:
+    - name: shared-workspace
+  tasks:
+    - name: clone-main
+      params:
+        - {name: url, value: $(params.GIT_URL)}
+        - {name: revision, value: main}
+        - {name: subdirectory, value: main}
+        - {name: deleteExisting, value: "true"}
+        - {name: depth, value: "1"}
+      taskRef: {kind: Task, name: git-clone}
+      workspaces:
+        - {name: output, workspace: shared-workspace}
+
+    - name: clone-branch
+      runAfter: [clone-main]
+      params:
+        - {name: url, value: $(params.GIT_URL)}
+        - {name: revision, value: $(params.BRANCH)}
+        - {name: subdirectory, value: branch}
+        - {name: deleteExisting, value: "true"}
+        - {name: depth, value: "50"}
+      taskRef: {kind: Task, name: git-clone}
+      workspaces:
+        - {name: output, workspace: shared-workspace}
+
+    - name: check
+      runAfter: [clone-branch]
+      params:
+        - {name: NAME, value: $(params.NAME)}
+        - {name: SITE, value: $(params.SITE)}
+        - {name: SOURCE_TOPIC, value: $(params.SOURCE_TOPIC)}
+        - {name: COMPAT, value: $(params.COMPAT)}
+        - {name: REGISTRY_URL, value: $(params.REGISTRY_URL)}
+      workspaces:
+        - {name: source, workspace: shared-workspace}
+      taskSpec:
+        params:
+          - {name: NAME, type: string}
+          - {name: SITE, type: string}
+          - {name: SOURCE_TOPIC, type: string}
+          - {name: COMPAT, type: string}
+          - {name: REGISTRY_URL, type: string}
+        workspaces:
+          - name: source
+        results:
+          - name: report
+            description: 検査の結果 (JSON)
+        steps:
+          - name: check
+            image: registry.access.redhat.com/ubi9/python-311:latest
+            workingDir: $(workspaces.source.path)
+            env:
+              - {name: P_NAME, value: $(params.NAME)}
+              - {name: P_SITE, value: $(params.SITE)}
+              - {name: P_SOURCE_TOPIC, value: $(params.SOURCE_TOPIC)}
+              - {name: P_COMPAT, value: $(params.COMPAT)}
+              - {name: P_REGISTRY_URL, value: $(params.REGISTRY_URL)}
+              - {name: HOME, value: /tmp}
+            script: |
+              #!/usr/bin/env bash
+              set -uo pipefail
+              git config --global --add safe.directory '*'
+              # 検査のコードは、main から取る (-I: 作業ディレクトリの Python を読み込まない)
+              python3 -I main/tests/check_onboarding.py --branch branch --main main \
+                --name "$P_NAME" --site "$P_SITE" --source-topic "$P_SOURCE_TOPIC" --compat "$P_COMPAT" \
+                --registry "$P_REGISTRY_URL" --base-ref origin/main > /tmp/out.log 2>&1
+              rc=$?
+              grep -v '^{' /tmp/out.log || true
+              # 検査が走り切ったか (最後の行が JSON)。走り切れなかったときは、Pipeline を失敗にする
+              tail -1 /tmp/out.log | python3 -I -c '
+              import json, sys
+              d = json.loads(sys.stdin.read())
+              s = json.dumps(d, ensure_ascii=False, separators=(",", ":"))
+              if len(s.encode()) > 3800:            # Tekton の result は 4096 バイトまで。詳細を詰める
+                  for c in d["checks"]: c["detail"] = c["detail"][:50]
+                  s = json.dumps(d, ensure_ascii=False, separators=(",", ":"))
+              open(sys.argv[1], "w").write(s)
+              ' "$(results.report.path)" || { echo "検査が、最後まで走りませんでした"; exit 1; }
+              # 合否 (ok) は、report に入れてある。ここでは、成功にする (検査の結果を、承認の判断に使う)
+              exit 0

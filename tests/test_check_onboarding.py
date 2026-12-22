@@ -1,0 +1,117 @@
+"""check_onboarding.py (Topic オンボーディングの検査) のテスト。一時の git リポジトリに、正常な依頼と、欠陥を入れた依頼を作って確かめる。"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_onboarding as C  # noqa: E402
+
+PRODUCT = """apiVersion: dataproduct.io/v1alpha1
+kind: DataProduct
+metadata:
+  name: demo-x
+  domain: sales
+  owner: "group:team-a"
+  tags: [kafka, topic-onboarding]
+spec:
+  purpose: "動作確認用 # これは文字列の中の # "
+  visibility: internal-restricted
+  inputs:
+    - kind: kafka-topic
+      site: B
+      topic: "orders-in"
+  outputs:
+    - kind: kafka-topic
+      topic: "dataproduct-demo-x"
+      schema_compatibility: BACKWARD
+  pii:
+    contains_pii: unknown      # unknown のままではマージしない
+  sla:
+    freshness_seconds: 300
+    availability_percent: 99.5
+  existing_consumers:    # コメント
+    - {name: "a", usage: "b, c"}
+"""
+
+
+def git(cwd, *a):
+    subprocess.run(["git", *a], cwd=cwd, check=True, capture_output=True)
+
+
+class T(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.TemporaryDirectory()
+        root = Path(self.d.name)
+        git(root, "init", "-q", "-b", "main", "origin")
+        o = root / "origin"
+        git(o, "config", "user.email", "a@b"); git(o, "config", "user.name", "t")
+        (o / "README.md").write_text("x\n"); git(o, "add", "-A"); git(o, "commit", "-qm", "init")
+        git(root, "clone", "-q", "origin", "branch")
+        self.b = root / "branch"
+        git(self.b, "config", "user.email", "a@b"); git(self.b, "config", "user.name", "t")
+        git(self.b, "checkout", "-qb", "dataproduct/demo-x")
+        self.p = self.b / "onboarding" / "demo-x"
+        self.p.mkdir(parents=True)
+
+    def tearDown(self): self.d.cleanup()
+
+    def run_check(self, product=PRODUCT, extra=None, **kw):
+        (self.p / "data-product.yaml").write_text(product)
+        for rel, text in (extra or {}).items():
+            f = self.b / rel; f.parent.mkdir(parents=True, exist_ok=True); f.write_text(text)
+        git(self.b, "add", "-A"); git(self.b, "commit", "-q", "--allow-empty", "-m", "c")
+        args = dict(name="demo-x", site="B", source_topic="orders-in", compat="BACKWARD"); args.update(kw)
+        argv = ["--branch", str(self.b), "--name", args["name"], "--site", args["site"], "--source-topic", args["source_topic"], "--compat", args["compat"]]
+        import io, contextlib
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = C.main(argv)
+        return rc, json.loads(buf.getvalue().strip().splitlines()[-1])
+
+    def levels(self, res): return {c["id"]: c["level"] for c in res["checks"]}
+
+    def test_good_request_passes_with_human_decisions_as_warnings(self):
+        rc, res = self.run_check()
+        lv = self.levels(res)
+        self.assertEqual(rc, 0, res)
+        self.assertEqual((lv["scope"], lv["product_file"], lv["fields"], lv["sensitive"]), ("ok",) * 4)
+        self.assertEqual(lv["pii"], "warn")            # 未確認の PII は、人が決める (止めない)
+        self.assertEqual(lv["registry"], "warn")       # Registry の URL が無いときは、未確認
+
+    def test_change_outside_request_directory_is_blocked(self):
+        rc, res = self.run_check(extra={"dataproduct-evil/x.sql": "select 1;"})
+        self.assertEqual(rc, 1); self.assertEqual(self.levels(res)["scope"], "ng")
+
+    def test_request_mismatch_is_blocked(self):
+        for kw in (dict(source_topic="other-topic"), dict(site="A"), dict(compat="FULL")):
+            rc, res = self.run_check(**kw)
+            self.assertEqual(self.levels(res)["fields"], "ng", kw)
+
+    def test_bad_field_values_are_blocked(self):
+        for old, new in (("internal-restricted", "public"), ('"dataproduct-demo-x"', '"demo-x"'), ('"group:team-a"', '"a b"')):
+            rc, res = self.run_check(product=PRODUCT.replace(old, new))
+            self.assertEqual(self.levels(res)["fields"], "ng", new)
+
+    def test_secrets_and_personal_data_are_blocked(self):
+        for text in ("password: hunter2", "contact: taro@example.com", "card 4111111111111111", "ghp_" + "a" * 30):
+            rc, res = self.run_check(extra={"onboarding/demo-x/README.md": text})
+            self.assertEqual(self.levels(res)["sensitive"], "ng", text)
+
+    def test_missing_product_file(self):
+        rc, res = self.run_check(product="")
+        self.assertEqual(rc, 1)
+
+    def test_yaml_subset_parser(self):
+        d = C.parse_yaml(PRODUCT)
+        self.assertEqual(d["spec"]["purpose"], "動作確認用 # これは文字列の中の # ")
+        self.assertEqual(d["spec"]["existing_consumers"], [{"name": "a", "usage": "b, c"}])
+        self.assertEqual(d["spec"]["sla"]["availability_percent"], 99.5)
+        self.assertEqual(d["metadata"]["tags"], ["kafka", "topic-onboarding"])
+
+
+if __name__ == "__main__":
+    unittest.main()

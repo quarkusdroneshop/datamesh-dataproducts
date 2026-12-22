@@ -4,3 +4,4 @@ kind: Kustomization
 resources:
   - test-pipeline.yaml
   - release-task.yaml
+  - onboarding-pipeline.yaml
