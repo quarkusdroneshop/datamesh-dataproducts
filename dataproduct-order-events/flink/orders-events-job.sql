@@ -41,7 +41,11 @@ CREATE TABLE orders_in (
     'topic' = '${ORDERS_IN_TOPIC}',
     'properties.bootstrap.servers' = '${KAFKA_BOOTSTRAP_URLS}',
     'properties.group.id' = 'order-events-flink',
-    'scan.startup.mode' = 'earliest-offset',
+    -- 初回リリースだけ: 古いジョブがコミットした位置から続ける (earliest だと、全件を読み直して、同じ eventId の
+    -- イベントが、トピックと Iceberg に、重複して入る)。docs/runbook-order-events-asite-first-release.md の手順 4。
+    -- 次のリリースで earliest-offset に戻すかは、別に決める。位置が無いときだけ、earliest から読む。
+    'scan.startup.mode' = 'group-offsets',
+    'properties.auto.offset.reset' = 'earliest',
     -- orders_up との INTERVAL JOIN (location 補完用) は両テーブルの watermark に
     -- 依存する。データが疎らなパーティションが1つでもあると watermark 全体が
     -- そこでブロックされ join が永久に emit されなくなる (sales-trends-job.sql と
@@ -67,7 +71,11 @@ CREATE TABLE orders_up (
     'topic' = '${ORDERS_UP_TOPIC}',
     'properties.bootstrap.servers' = '${KAFKA_BOOTSTRAP_URLS}',
     'properties.group.id' = 'order-events-flink',
-    'scan.startup.mode' = 'earliest-offset',
+    -- 初回リリースだけ: 古いジョブがコミットした位置から続ける (earliest だと、全件を読み直して、同じ eventId の
+    -- イベントが、トピックと Iceberg に、重複して入る)。docs/runbook-order-events-asite-first-release.md の手順 4。
+    -- 次のリリースで earliest-offset に戻すかは、別に決める。位置が無いときだけ、earliest から読む。
+    'scan.startup.mode' = 'group-offsets',
+    'properties.auto.offset.reset' = 'earliest',
     'scan.watermark.idle-timeout' = '30s',
     'format' = 'json'
 );
@@ -91,7 +99,11 @@ CREATE TABLE eighty_six (
     'topic' = '${EIGHTY_SIX_TOPIC}',
     'properties.bootstrap.servers' = '${KAFKA_BOOTSTRAP_URLS}',
     'properties.group.id' = 'order-events-flink',
-    'scan.startup.mode' = 'earliest-offset',
+    -- 初回リリースだけ: 古いジョブがコミットした位置から続ける (earliest だと、全件を読み直して、同じ eventId の
+    -- イベントが、トピックと Iceberg に、重複して入る)。docs/runbook-order-events-asite-first-release.md の手順 4。
+    -- 次のリリースで earliest-offset に戻すかは、別に決める。位置が無いときだけ、earliest から読む。
+    'scan.startup.mode' = 'group-offsets',
+    'properties.auto.offset.reset' = 'earliest',
     'format' = 'json',
     -- 【2026-07-21 修正】eighty-six を JSON 化する以前 (品目名の素の文字列のみ送信
     -- していた頃) に publish された旧形式メッセージがトピックに残っており、
@@ -433,7 +445,11 @@ CREATE TABLE order_events_src_for_iceberg (
     'topic' = 'dataproduct-order-events',
     'properties.bootstrap.servers' = '${KAFKA_BOOTSTRAP_URLS}',
     'properties.group.id' = 'order-events-flink-iceberg',
-    'scan.startup.mode' = 'earliest-offset',
+    -- 初回リリースだけ: 古いジョブがコミットした位置から続ける (earliest だと、全件を読み直して、同じ eventId の
+    -- イベントが、トピックと Iceberg に、重複して入る)。docs/runbook-order-events-asite-first-release.md の手順 4。
+    -- 次のリリースで earliest-offset に戻すかは、別に決める。位置が無いときだけ、earliest から読む。
+    'scan.startup.mode' = 'group-offsets',
+    'properties.auto.offset.reset' = 'earliest',
     'value.format' = 'avro-confluent',
     'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v6',
     'value.avro-confluent.subject' = 'order-events-value'
