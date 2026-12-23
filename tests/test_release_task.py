@@ -143,9 +143,14 @@ class TestReleaseTask(unittest.TestCase):
         text = TASK.read_text(encoding="utf-8")
         for needle in ("name: dataproducts-release", "name: REVISION", "name: DRY_RUN", "results.decision.path"):
             self.assertIn(needle, text)
-        p = (ROOT / "pipeline" / "test-pipeline.yaml").read_text(encoding="utf-8")
+        p = (ROOT / "pipeline" / "release-pipeline.yaml").read_text(encoding="utf-8")
+        self.assertIn("name: release-datamesh-dataproducts", p)
         self.assertIn("taskRef: {kind: Task, name: dataproducts-release}", p)
         self.assertIn("$(tasks.fetch-repository.results.commit)", p)
+        self.assertIn("release-pipeline.yaml", (ROOT / "pipeline" / "kustomization.yaml").read_text(encoding="utf-8"))
+        # ArgoCD の URL は、いつも (finally で) 返す。AUTO_RELEASE が false でも、BASE が空でも
+        self.assertIn("$(finally.show-argocd-url.results.argocd-url)", p)
+        self.assertIn("name: show-argocd-url", p.split("finally:", 1)[1])
         self.assertIn("release-task.yaml", (ROOT / "pipeline" / "kustomization.yaml").read_text(encoding="utf-8"))
 
 

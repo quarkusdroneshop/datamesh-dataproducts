@@ -55,7 +55,7 @@ python3 tests/check_dataproducts.py --html target/test-report --self-test-log <�
 ```
 
 `target/test-report/index.html` に、他のアプリのテストレポートと同じ配色の、1 枚の HTML を書きます (合否、検査の種類ごと (A〜L)、プロダクトごと、エラーと警告の一覧、検査自体のテストの結果)。
-Pipeline `test-datamesh-dataproducts` は、検査が失敗しても (`finally` で)、共通の Task `publish-test-report` で、このレポートを公開します。
+Pipeline `release-datamesh-dataproducts` は、検査が失敗しても (`finally` で)、共通の Task `publish-test-report` で、このレポートを公開します。
 URL は、`http://datamesh-dataproducts-test-report-quarkusdroneshop-cicd.apps.<クラスタ>/` です (Pipeline の result `report-url` にも出ます)。
 
 ## 検査しないこと (実機が必要)
@@ -73,7 +73,7 @@ SQL に、新しい `${変数}` を足したら、`check_dataproducts.py` の `K
 
 ## Pipeline で実行する (Tekton)
 
-`pipeline/` に、このテストを実行する Pipeline `test-datamesh-dataproducts` があります (各サイトの `quarkusdroneshop-cicd`)。
+`pipeline/` に、このテストを実行する Pipeline `release-datamesh-dataproducts` があります (各サイトの `quarkusdroneshop-cicd`)。
 
 ```bash
 oc apply -k pipeline/                 # Pipeline を入れる (共通の git-clone Task が、先に入っていること)

@@ -1,10 +1,11 @@
-# データプロダクトの静的な検査 (tests/check_dataproducts.py) を実行する Pipeline。
+# データプロダクトの静的な検査 (tests/check_dataproducts.py) と、リリース可否の判定・ArgoCD への反映をする Pipeline。
+# 名前は、以前は test-datamesh-dataproducts。検査に加えて、リリースもするので、release- にした (中身は、同じ)。
 # クラスタにも、データプロダクト本体にも、触れない (読み取りだけ)。標準ライブラリの Python だけで動く。
 # 他のアプリの Pipeline と同じく、quarkusdroneshop-cicd に置く。共通の Task (git-clone) は、common-functions で、先に入っていること。
 apiVersion: tekton.dev/v1
 kind: Pipeline
 metadata:
-  name: test-datamesh-dataproducts
+  name: release-datamesh-dataproducts
   namespace: quarkusdroneshop-cicd
   labels:
     app: datamesh-dataproducts
@@ -56,6 +57,9 @@ spec:
     - name: report-url
       description: テスト結果レポート (HTML) の URL
       value: $(finally.publish-test-report.results.report-url)
+    - name: argocd-url
+      description: ArgoCD の画面の URL (Route が読めないときは、空)。リリースの判定の結果は、ここで確かめる
+      value: $(finally.show-argocd-url.results.argocd-url)
   workspaces:
     - name: shared-workspace
   tasks:
@@ -140,6 +144,33 @@ spec:
         - {name: source, workspace: shared-workspace}
 
   finally:
+    # ArgoCD の画面の URL を、いつも表示する (AUTO_RELEASE が false でも、BASE が空でも)。読めなくても、Pipeline は失敗させない
+    - name: show-argocd-url
+      params:
+        - {name: ARGOCD_NAMESPACE, value: openshift-gitops}
+      taskSpec:
+        params:
+          - name: ARGOCD_NAMESPACE
+            type: string
+        results:
+          - name: argocd-url
+            description: ArgoCD の画面の URL (Route が読めないときは、空)
+        steps:
+          - name: url
+            image: quay.io/openshift/origin-cli:latest
+            env:
+              - {name: ARGOCD_NS, value: $(params.ARGOCD_NAMESPACE)}
+            script: |
+              #!/bin/bash
+              : > "$(results.argocd-url.path)"
+              HOST=$(oc get route openshift-gitops-server -n "$ARGOCD_NS" -o jsonpath='{.spec.host}' 2>/dev/null)
+              if [ -n "$HOST" ]; then
+                echo -n "https://${HOST}/applications" > "$(results.argocd-url.path)"
+                echo "ArgoCD: https://${HOST}/applications"
+              else
+                echo "ArgoCD の Route (openshift-gitops-server, ${ARGOCD_NS}) が読めません。ArgoCD の画面で、Application を探してください"
+              fi
+              exit 0
     # 検査が失敗しても、レポートは公開する (失敗したときこそ、見たいので)
     - name: publish-test-report
       taskRef: {kind: Task, name: publish-test-report}

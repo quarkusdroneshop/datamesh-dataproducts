@@ -3,14 +3,14 @@
 apiVersion: tekton.dev/v1
 kind: PipelineRun
 metadata:
-  generateName: test-datamesh-dataproducts-
+  generateName: release-datamesh-dataproducts-
   namespace: quarkusdroneshop-cicd
   labels:
     app: datamesh-dataproducts
-    tekton.dev/pipeline: test-datamesh-dataproducts
+    tekton.dev/pipeline: release-datamesh-dataproducts
 spec:
   pipelineRef:
-    name: test-datamesh-dataproducts
+    name: release-datamesh-dataproducts
   params:
     - {name: GIT_REVISION, value: main}
     - {name: SITE, value: asite}     # このクラスターのサイト (A: asite / B: bsite / C: csite)。そのサイトに配備するプロダクトだけが、判定と、止める条件の対象になる

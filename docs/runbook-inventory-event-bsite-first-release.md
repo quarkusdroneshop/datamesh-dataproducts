@@ -157,7 +157,7 @@ B には、次が、ない (A には、ある)。順に、用意する:
 | # | 内容 | 方法 | 状態の確認 |
 |---|---|---|---|
 | 1 | Application が `Unknown` のまま (ノード再起動のあとの古い状態) | `openshift-gitops` の application-controller の Pod を削除して、復旧を待つ (数分) | `quarkusdroneshop-*` が `Synced / Healthy` |
-| 2 | Task `dataproducts-release`、Pipeline `test-datamesh-dataproducts` (`SITE` あり) | `oc apply -k pipeline/` (`quarkusdroneshop-cicd`) | Pipeline のパラメーターに `SITE` |
+| 2 | Task `dataproducts-release`、Pipeline `release-datamesh-dataproducts` (`SITE` あり) | `oc apply -k pipeline/` (`quarkusdroneshop-cicd`) | Pipeline のパラメーターに `SITE` |
 | 3 | Role `quality-gate-release` と、RoleBinding | B には、アプリ用に、すでにある可能性がある (確認する)。無ければ、`quarkusdroneshop-inventory/argocd/rbac.yaml` と同じ形で、作る | Pipeline の SA が、Application を `patch` できる |
 | 4 | Application `dp-common` | `release/argocd/application-common.yaml` を `oc apply` (自動 Sync。ConfigMap `dp-release-scripts` だけ) | `Synced / Healthy` |
 | 5 | Application `datamesh-inventory-event` | `release/gen_deploy.py` が生成する `application-bsite.yaml` を `oc apply` (**手動 Sync**) | `OutOfSync` のまま、止まる |
@@ -167,7 +167,7 @@ B には、次が、ない (A には、ある)。順に、用意する:
 今は、B に ArgoCD の仕組みが無い (A だけ)。次を、順に行う (それぞれ承認):
 
 1. リポジトリ: `python3 release/gen_deploy.py dataproduct-inventory-event --sites bsite --topics <KafkaTopic の YAML>` で、`sites/bsite/inventory-event/` と、`deploy/` を生成する。テストを通して、コミットする。
-2. B に適用: `dataproducts-release` Task、`test-datamesh-dataproducts` Pipeline の更新 (**B には、旧版の Pipeline がある**。`SITE=bsite` で、B に絞る)、Application `dp-common`、`datamesh-inventory-event` (手動 Sync)。
+2. B に適用: `dataproducts-release` Task、`release-datamesh-dataproducts` Pipeline の更新 (**B には、旧版の Pipeline がある**。`SITE=bsite` で、B に絞る)、Application `dp-common`、`datamesh-inventory-event` (手動 Sync)。
 3. `SITE=bsite`、`RELEASE_DRY_RUN=true` で、Pipeline を実行する。判定を確認する (新しいプロダクトなので、`manual` の見込み)。
 4. ArgoCD の画面で、差分を確認して、**Sync** する。wave 0 (ConfigMap・KafkaTopic) → wave 1 (スキーマ登録) → wave 2 (ジョブの投入)。
 5. 確認: 新しいジョブ (`inventory-event/stock-events` など) が、`RUNNING` で、**チェックポイントが完了**している。

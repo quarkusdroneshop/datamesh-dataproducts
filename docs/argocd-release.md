@@ -75,7 +75,7 @@ git の版 (`--base`) と今の内容を比べ、**プロダクトごと**に、
 - 検査 K (後方互換の違反) は、`--release-gate` のとき、**エラーにしない** (注記)。人が判断して Sync できる変更を、Pipeline の失敗にしないため。判定は、`manual` になる。
 - 比べられないとき (版が無い・git が使えない) は、`blocked` にする (自動 Sync をさせない)。
 - 出力の `auto_sync` と `hold` は、Application の名前の一覧。次の `argocd-release` 相当の Task が、`auto_sync` だけを Sync し、`hold` は、OutOfSync のまま残す。
-- Pipeline `test-datamesh-dataproducts`: パラメーター `BASE` (例: `origin/main`) と `GIT_DEPTH` (その版に届く深さ。例: 50) を渡すと、判定する。結果は、Pipeline の result `release-decision`。
+- Pipeline `release-datamesh-dataproducts` (旧名 `test-datamesh-dataproducts`。2026-12-23 に改名。検査に加えて、リリースもするため。実行済みの記録は、旧名のまま残る): パラメーター `BASE` (例: `origin/main`) と `GIT_DEPTH` (その版に届く深さ。例: 50) を渡すと、判定する。結果は、Pipeline の result `release-decision`。
 
 **限界**
 - Flink ジョブの中身の変更で、出力される値の意味が変わる場合 (計算式の変更) は、検出できない (`auto` になる)。
@@ -97,6 +97,7 @@ Pipeline のパラメーター `AUTO_RELEASE=true` (と `BASE`) のとき、検�
 - Task は、`release-gate.json` を読まず、`release-auto-sync` と `release-hold` (平文) を読む。理由の文字は、JSON に埋める前に、引用符などを取り除く。
 - ArgoCD への権限は、アプリの `argocd-release` と同じ Role (`quality-gate-release`、`openshift-gitops` の Application の get / list / patch)。
 - Pipeline の result: `release-decision` (判定) と、`release-summary` (`auto-synced=<数> held=<数> skipped=<数>`)。
+- Pipeline の result `argocd-url`: ArgoCD の画面の URL (`https://<ArgoCD>/applications`)。最終タスク `show-argocd-url` が、いつも (AUTO_RELEASE が false でも、BASE が空でも) 返し、ログにも `ArgoCD: <URL>` と出す。Route が読めなくても、Pipeline は失敗しない (空になる)。保留 (`manual`) のプロダクトの個別の URL は、これまでどおり、`dataproducts-release` のログに出る。
 - Application が無いプロダクトは、飛ばす (`skipped`)。
 
 ## サイトで絞る (`SITE` / `--site`)

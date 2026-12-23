@@ -71,7 +71,7 @@
    - 案 A を推奨する。ただし、古いジョブが、同じ `group.id` で、コミットしているかが前提 (手順 2 の #3)。違う場合は、案 C か、手順 5 のあとに、読み直しを許す案 B にする。
    - 履歴のジョブだけは、案 B にしないこと。
 5. SQL を直して、コミットする (**初回だけ**。次のリリースで、`earliest-offset` に戻すかは、別に決める)。
-6. 検査の Pipeline (`test-datamesh-dataproducts`) を、`RELEASE_DRY_RUN=true` で実行する (承認が要る)。判定は `manual` になるはず。
+6. 検査の Pipeline (`release-datamesh-dataproducts`) を、`RELEASE_DRY_RUN=true` で実行する (承認が要る)。判定は `manual` になるはず。
 7. ArgoCD の画面で、差分と影響を確認して、`datamesh-order-events` を **Sync** する (承認が要る)。
 8. 確認: 新しい 4 本が `RUNNING`、チェックポイントが完了する、`order_events_history` の行数の増え方が、通常どおり。
 

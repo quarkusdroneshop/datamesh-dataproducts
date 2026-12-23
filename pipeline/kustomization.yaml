@@ -2,6 +2,6 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
-  - test-pipeline.yaml
+  - release-pipeline.yaml
   - release-task.yaml
   - onboarding-pipeline.yaml
