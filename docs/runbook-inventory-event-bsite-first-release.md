@@ -43,7 +43,7 @@
 
 ## 3. SQL を直す (リポジトリの変更。クラスターには、影響なし)
 
-対象: `dataproduct-inventory-event/flink/component-stock-job.sql`
+対象: `dataproduct/dataproduct-inventory-event/flink/component-stock-job.sql`
 
 1. `inventory_out` の表に、Kafka のメタデータ列を足す:
    ```sql

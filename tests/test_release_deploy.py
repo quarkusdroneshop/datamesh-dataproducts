@@ -16,7 +16,7 @@ def load_gen():
 
 
 def products():
-    return sorted(p.parent.parent.name for p in ROOT.glob("dataproduct-*/deploy/jobs.yaml"))
+    return sorted(p.parent.parent.name for p in ROOT.glob("dataproduct/dataproduct-*/deploy/jobs.yaml"))
 
 
 class TestGeneratedDeploy(unittest.TestCase):
@@ -39,9 +39,9 @@ class TestGeneratedDeploy(unittest.TestCase):
                 r = subprocess.run(["kustomize", "build", str(d)], capture_output=True, text=True)
                 self.assertEqual(r.returncode, 0, f"{d.relative_to(ROOT)}: {r.stderr[:300]}")
                 kinds = ["kind: Job", "argocd.argoproj.io/sync-wave: \"1\""]          # スキーマ登録 (wave 1) は、全プロダクトにある
-                if list((ROOT / product / "flink").glob("*.sql")):
+                if list((ROOT / "dataproduct" / product / "flink").glob("*.sql")):
                     kinds.append("argocd.argoproj.io/sync-wave: \"2\"")                  # ジョブの入れ替えは、SQL があるときだけ
-                if (ROOT / product / "deploy" / "topics.yaml").exists():
+                if (ROOT / "dataproduct" / product / "deploy" / "topics.yaml").exists():
                     kinds.append("kind: KafkaTopic")
                 for kind in kinds:
                     self.assertIn(kind, r.stdout, f"{d.relative_to(ROOT)}: {kind}")
@@ -50,8 +50,8 @@ class TestGeneratedDeploy(unittest.TestCase):
         """各プロダクトの SQL ごとに、入れ替えの Job が 1 つある (SQL を足して、Job を忘れない)"""
         gen = load_gen()
         for product in products():
-            jobs = (ROOT / product / "deploy" / "jobs.yaml").read_text(encoding="utf-8")
-            for sql in (ROOT / product / "flink").glob("*.sql"):
+            jobs = (ROOT / "dataproduct" / product / "deploy" / "jobs.yaml").read_text(encoding="utf-8")
+            for sql in (ROOT / "dataproduct" / product / "flink").glob("*.sql"):
                 self.assertIn(f"/sql/{sql.name}", jobs, f"{product}: {sql.name} の入れ替え Job が、ありません")
 
 

@@ -98,7 +98,7 @@ class TestAdoptMain(unittest.TestCase):
         self.d = tempfile.TemporaryDirectory(); self.repo = Path(self.d.name) / "r"; self.repo.mkdir()
         self.git("init", "-q", "-b", "main"); (self.repo / "README").write_text("x"); self.git("add", "-A"); self.git("commit", "-qm", "base")
         self.git("checkout", "-qb", "dataproduct/demo-x")
-        for rel in ("sites/bsite/demo-x/kustomization.yaml", "dataproduct-demo-x/deploy/jobs.yaml"):
+        for rel in ("sites/bsite/demo-x/kustomization.yaml", "dataproduct/dataproduct-demo-x/deploy/jobs.yaml"):
             (self.repo / rel).parent.mkdir(parents=True, exist_ok=True); (self.repo / rel).write_text("v1")
         self.git("add", "-A"); self.git("commit", "-qm", "product"); self.commit = self.git("rev-parse", "HEAD"); self.git("checkout", "-q", "main")
         self.o = dict(O, repo_url=str(self.repo))

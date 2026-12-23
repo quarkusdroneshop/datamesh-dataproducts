@@ -132,7 +132,7 @@ def recheck(a, work, repo_url, registry, log):
     for c in rep.get("checks", []): log("    [%s] %s %s" % (c["level"], c["label"], c.get("detail", "")[:90]))
     if not rep.get("ok"): raise Stop("blocked", "もう一度の検査で、止める項目があります: %s" % rep.get("summary", ""))
     gen = a["name"]
-    if not os.path.isfile(os.path.join(br, "dataproduct-%s" % gen, "flink", "%s-copy.sql" % gen)): raise Stop("blocked", "配備物 (全項目コピー) が、ブランチにありません")
+    if not os.path.isfile(os.path.join(br, "dataproduct", "dataproduct-%s" % gen, "flink", "%s-copy.sql" % gen)): raise Stop("blocked", "配備物 (全項目コピー) が、ブランチにありません")
     return main, br
 
 
@@ -173,7 +173,7 @@ def release_one(a, o, kube, console, log, work):
 def adopt_main(o, console, kube, log, work):
     """Sync 済みで、承認のコミットに固定したままの Application が、main に取り込まれたら、targetRevision を main に付け替える。
     取り込みは、人が、マージコミットで行う (squash は、固定したコミットが main から辿れなくなるので、付け替えない)。
-    付け替えるのは、そのコミットが main の祖先で、かつ、配備物 (sites/<site>/<名前>/ と dataproduct-<名前>/) の内容が main でも同じときだけ。"""
+    付け替えるのは、そのコミットが main の祖先で、かつ、配備物 (sites/<site>/<名前>/ と dataproduct/dataproduct-<名前>/) の内容が main でも同じときだけ。"""
     apps = [x for x in kube.list(LABEL) if SHA_RE.match(((x.get("spec") or {}).get("source") or {}).get("targetRevision", "") or "")]
     if not apps: return
     bare = os.path.join(work, "main.git")
@@ -189,7 +189,7 @@ def adopt_main(o, console, kube, log, work):
         if rc:
             log("  %s: コミット %s は、まだ main に取り込まれていません (人が、マージコミットで、取り込みます)" % (meta["name"], commit[:7])); continue
         same = all(sh(["git", "rev-parse", "%s:%s" % (r, d)], cwd=bare)[1].strip() == sh(["git", "rev-parse", "%s:%s" % ("refs/heads/main", d)], cwd=bare)[1].strip()
-                   and sh(["git", "rev-parse", "%s:%s" % (r, d)], cwd=bare)[0] == 0 for r in (commit,) for d in (path, "dataproduct-" + m.group(2)))
+                   and sh(["git", "rev-parse", "%s:%s" % (r, d)], cwd=bare)[0] == 0 for r in (commit,) for d in (path, "dataproduct/dataproduct-" + m.group(2)))
         if not same:
             log("  %s: main に取り込まれていますが、配備物の内容が、承認したものと違います。固定したままにします (人が確認してください)" % meta["name"]); continue
         log("  %s: コミット %s が main に取り込まれ、内容も同じです → targetRevision を main に付け替えます" % (meta["name"], commit[:7]))

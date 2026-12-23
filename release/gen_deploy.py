@@ -4,13 +4,13 @@
   python3 release/gen_deploy.py dataproduct-order-events --sites asite [--topics <KafkaTopic の YAML>]
 
 生成するもの (すでにあれば、上書き):
-  <product>/kustomization.yaml                  SQL とスキーマの ConfigMap と、リリース用の Job (基本)
-  <product>/deploy/jobs.yaml                    スキーマ登録の Job (wave 1) と、ジョブ入れ替えの Job (wave 2, SQL ごと)
+  dataproduct/<product>/kustomization.yaml      SQL とスキーマの ConfigMap と、リリース用の Job (基本)
+  dataproduct/<product>/deploy/jobs.yaml                スキーマ登録の Job (wave 1) と、ジョブ入れ替えの Job (wave 2, SQL ごと)
                                                 (flink/*.sql が無いプロダクトは、スキーマ登録の Job だけ)
-  <product>/deploy/topics.yaml                  KafkaTopic (--topics を渡したとき)
+  dataproduct/<product>/deploy/topics.yaml                KafkaTopic (--topics を渡したとき)
   sites/<site>/<product 名 (dataproduct- なし)>/kustomization.yaml   サイトごとの値 (トピック名など) の ConfigMap
                                                 (base の外に置く: base の中に置くと、kustomize が循環と判断する)
-  <product>/deploy/argocd/application-<site>.yaml        手動 Sync の Application
+  dataproduct/<product>/deploy/argocd/application-<site>.yaml        手動 Sync の Application
 
 tests/test_release_deploy.py が、生成したファイルが、この生成器の出力と一致することを確かめる (手で直して、ずれるのを防ぐ)。
 """
@@ -21,6 +21,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+PRODUCTS_DIR = "dataproduct"        # プロダクトは、dataproduct/dataproduct-<名前>/ に置く
 REPO_URL = "https://github.com/nmushino/datamesh-dataproducts.git"
 NAMESPACE = "quarkusdroneshop-demo"
 
@@ -170,7 +171,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: {NAMESPACE}
 resources:
-  - ../../../{product}
+  - ../../../dataproduct/{product}
 """
     env = dict(SITES[site])
     env.update(COMMON_ENV)
@@ -187,7 +188,7 @@ resources:
 kind: Kustomization
 namespace: {NAMESPACE}
 resources:
-  - ../../../{product}
+  - ../../../dataproduct/{product}
 generatorOptions:
   disableNameSuffixHash: true      # Job が、名前で参照する (値が変わっても、Sync で Job が、作り直される)
 configMapGenerator:
@@ -227,7 +228,7 @@ spec:
 
 def generate(product, sites, topics=None, root=ROOT):
     """生成するファイルの {パス: 内容} を返す (書き込まない)"""
-    pdir = Path(root) / product
+    pdir = Path(root) / PRODUCTS_DIR / product
     sqls = sorted((pdir / "flink").glob("*.sql"))
     schemas = sorted((pdir / "schema").glob("*.avsc"))
     if not sqls and not schemas:
@@ -251,7 +252,7 @@ def main(argv):
     if bad:
         raise SystemExit(f"不明なサイト: {bad} (asite|bsite|csite)")
     if a.topics:
-        dst = ROOT / a.product / "deploy/topics.yaml"
+        dst = ROOT / PRODUCTS_DIR / a.product / "deploy/topics.yaml"
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(a.topics, dst)
     for path, text in generate(a.product, sites, a.topics).items():

@@ -17,7 +17,7 @@ QuarkusDroneShop におけるドメイン間のイベント処理・データア
 「ドメインをまたぐ連携は dataproduct 経由に統一する」方針は、**同じ情報が既に governed な dataproduct として存在するのに、それを無視して別の直接トピックでも同じ情報をやり取りしているケース**を対象とする。すべての Kafka トピックを dataproduct でラップし直すという意味ではない。
 
 - **dataproduct 経由に統一すべき例: `qdca10-in` / `qdca10pro-in`(counter → QDCA10/QDCA10pro)**
-  以前は counter が新規注文を QDCA10/QDCA10pro に伝える際、`qdca10-in`/`qdca10pro-in` という 1 対 1 のポイントツーポイント通知トピックへ直接発行していた。しかし QDCA10/QDCA10pro は本番では既に [OrderEvents](dataproduct-order-events/README.md) (`dataproduct-order-events` の `ORDER_PLACED`) を購読するよう移行済みであり、`qdca10-in`/`qdca10pro-in` は**本番では誰も読んでいない冗長経路**になっていた。counter の送信先を `orders-in`(dataproduct-order-events の入力元と共通)に統一し、`qdca10-in`/`qdca10pro-in` への直接発行コード自体を削除した(2026-07-22)。
+  以前は counter が新規注文を QDCA10/QDCA10pro に伝える際、`qdca10-in`/`qdca10pro-in` という 1 対 1 のポイントツーポイント通知トピックへ直接発行していた。しかし QDCA10/QDCA10pro は本番では既に [OrderEvents](dataproduct/dataproduct-order-events/README.md) (`dataproduct-order-events` の `ORDER_PLACED`) を購読するよう移行済みであり、`qdca10-in`/`qdca10pro-in` は**本番では誰も読んでいない冗長経路**になっていた。counter の送信先を `orders-in`(dataproduct-order-events の入力元と共通)に統一し、`qdca10-in`/`qdca10pro-in` への直接発行コード自体を削除した(2026-07-22)。
 
 - **同様に統一した例: Homeoffice (Real-Time Order Board)**
   homeoffice も従来は counter が直接発行する `shop-asite.orders-in`(注文全体をまとめた JSON)を購読していた。これも OrderEvents 経由(`dataproduct-order-events` の `ORDER_PLACED`、明細単位)に統一した。dataproduct 側は明細単位でストリームされ「この注文の明細はこれで全部」という区切りが無いため、homeoffice 側に `OrderAssemblyAggregator`(orderId ごとにオンメモリ集約し、一定時間 (debounce) 新しい明細が届かなくなった注文を確定として扱う)を新設して吸収している。
@@ -52,13 +52,13 @@ dataproducts/
 
 | データプロダクト | 状態 | 概要 | 主なソース(既存トピック) |
 |---|---|---|---|
-| [OrderEvents](dataproduct-order-events/README.md) | 実装済み(スキーマ・Flink・Iceberg・Trino雛形) | 全ドメイン共通の正規化済み注文イベント。他プロダクトの土台となるハブ | `orders-in`, `orders-up`(qdca10 / qdca10pro / counter) |
-| [Real-time Sales Trends](dataproduct-real-time-sales-trends/README.md) | 実装済み(同上) | 売上のリアルタイム集計(5分・日次) | OrderEvents |
-| [Dataproduct Inventory Event](dataproduct-inventory-event/README.md) | 実装済み(同上) | 部品補充の現在ステータス・履歴 | `inventory-in`, `inventory-out`, `inventory-live` |
-| [Inventory Analytics](dataproduct-inventory-analytics/README.md) | 実装済み(同上) | 在庫消費速度・欠品リスク分析 | Dataproduct Inventory Event, OrderEvents |
-| [Assembly Lead Time QDCA10](dataproduct-assembly-lead-time-qdca10/README.md) | 実装済み(同上) | QDCA10 組立工程のリードタイム | OrderEvents(qdca10 由来) |
-| [Assembly Lead Time QDCA10pro](dataproduct-assembly-lead-time-qdca10pro/README.md) | 実装済み(同上) | QDCA10pro 組立工程のリードタイム | OrderEvents(qdca10pro 由来) |
-| [Customer 360](dataproduct-customer-360/README.md) | 実装済み(同上) | 顧客プロファイルの統合ビュー | `loyalty-updates`, `rewards`, Postgres CDC(`postgresql-prod.dronedb.public.customers`), OrderEvents |
+| [OrderEvents](dataproduct/dataproduct-order-events/README.md) | 実装済み(スキーマ・Flink・Iceberg・Trino雛形) | 全ドメイン共通の正規化済み注文イベント。他プロダクトの土台となるハブ | `orders-in`, `orders-up`(qdca10 / qdca10pro / counter) |
+| [Real-time Sales Trends](dataproduct/dataproduct-real-time-sales-trends/README.md) | 実装済み(同上) | 売上のリアルタイム集計(5分・日次) | OrderEvents |
+| [Dataproduct Inventory Event](dataproduct/dataproduct-inventory-event/README.md) | 実装済み(同上) | 部品補充の現在ステータス・履歴 | `inventory-in`, `inventory-out`, `inventory-live` |
+| [Inventory Analytics](dataproduct/dataproduct-inventory-analytics/README.md) | 実装済み(同上) | 在庫消費速度・欠品リスク分析 | Dataproduct Inventory Event, OrderEvents |
+| [Assembly Lead Time QDCA10](dataproduct/dataproduct-assembly-lead-time-qdca10/README.md) | 実装済み(同上) | QDCA10 組立工程のリードタイム | OrderEvents(qdca10 由来) |
+| [Assembly Lead Time QDCA10pro](dataproduct/dataproduct-assembly-lead-time-qdca10pro/README.md) | 実装済み(同上) | QDCA10pro 組立工程のリードタイム | OrderEvents(qdca10pro 由来) |
+| [Customer 360](dataproduct/dataproduct-customer-360/README.md) | 実装済み(同上) | 顧客プロファイルの統合ビュー | `loyalty-updates`, `rewards`, Postgres CDC(`postgresql-prod.dronedb.public.customers`), OrderEvents |
 
 依存関係: OrderEvents(ハブ) → Real-time Sales Trends / Dataproduct Inventory Event(独立) → Inventory Analytics(Dataproduct Inventory Event + OrderEvents) / Assembly Lead Time QDCA10 / QDCA10pro / Customer 360。
 

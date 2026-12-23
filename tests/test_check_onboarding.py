@@ -120,7 +120,7 @@ class TestGenerated(T):
     def make_product(self):
         sys.path.insert(0, str(self.REPO / "release"))
         import gen_deploy
-        pd = self.b / "dataproduct-demo-x"
+        pd = self.b / "dataproduct" / "dataproduct-demo-x"
         for rel, text in (("schema/demo-x.avsc", '{"type":"record","name":"R","fields":[{"name":"id","type":"string"}]}\n'),
                           ("flink/demo-x-copy.sql", "SELECT 1;\n"), ("deploy/topics.yaml", "kind: KafkaTopic\n")):
             (pd / rel).parent.mkdir(parents=True, exist_ok=True); (pd / rel).write_text(text)
@@ -143,13 +143,13 @@ class TestGenerated(T):
 
     def test_edited_generated_file_is_blocked(self):
         self.make_product()
-        f = self.b / "dataproduct-demo-x" / "deploy" / "jobs.yaml"
+        f = self.b / "dataproduct" / "dataproduct-demo-x" / "deploy" / "jobs.yaml"
         f.write_text(f.read_text() + "# 手で足した\n")
         self.assertEqual(self.run_with_main()["generated"]["level"], "ng")
 
     def test_missing_input_file_is_blocked(self):
         self.make_product()
-        (self.b / "dataproduct-demo-x" / "deploy" / "topics.yaml").unlink()
+        (self.b / "dataproduct" / "dataproduct-demo-x" / "deploy" / "topics.yaml").unlink()
         self.assertEqual(self.run_with_main()["generated"]["level"], "ng")
 
     def test_no_generated_product_is_a_warning(self):

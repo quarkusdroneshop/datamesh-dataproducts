@@ -158,7 +158,7 @@ class TestFlinkReplace(unittest.TestCase):
         """検査 L (check_dataproducts.job_units) と、実行時の job_names が、実際の SQL で、同じ名前を返す"""
         sys.path.insert(0, str(ROOT / "tests"))
         import check_dataproducts as c
-        for f in sorted(ROOT.glob("dataproduct-*/flink/*.sql")):
+        for f in sorted(ROOT.glob("dataproduct/dataproduct-*/flink/*.sql")):
             text = f.read_text(encoding="utf-8")
             self.assertEqual(self.fr.job_names(text), [n for _, n in c.job_units(text)], f.name)
 

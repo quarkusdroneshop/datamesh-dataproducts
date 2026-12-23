@@ -16,7 +16,7 @@ Inventory ドメイン内部の Postgres(`ProductMaster` / `Inventory` テーブ
 
 ## 前提インフラ: inventory の Debezium Outbox キャプチャ
 
-`quarkusdroneshop-inventory` は `RestockRequestedEvent`/`RestockCompletedEvent` を [Debezium Outbox パターン](https://debezium.io/documentation/reference/stable/transformations/outbox-event-router.html) (`droneshop.outboxevent` テーブルへの書き込み → Debezium が CDC で捕捉 → `inventory-out` へルーティング) で発行している。これを実際に Kafka へ届けるための Kafka Connect 基盤が [`inventory-outbox-connect.yaml`](../../quarkusdroneshop-ansible/openshift/dataproducts/inventory-outbox-connect.yaml) (`KafkaConnect` + `KafkaConnector`) で、コネクタイメージは [`kafka-connect/Dockerfile`](../kafka-connect/Dockerfile) (Strimzi/AMQ Streams の `kafka-41-rhel9` ベース + Debezium PostgreSQL コネクタプラグイン) でビルドする。ビルド・登録は `./script/ocpdeploy.sh dataproducts debezium` に統合済み。詳細は [kafka-connect/README.md](../kafka-connect/README.md) を参照。
+`quarkusdroneshop-inventory` は `RestockRequestedEvent`/`RestockCompletedEvent` を [Debezium Outbox パターン](https://debezium.io/documentation/reference/stable/transformations/outbox-event-router.html) (`droneshop.outboxevent` テーブルへの書き込み → Debezium が CDC で捕捉 → `inventory-out` へルーティング) で発行している。これを実際に Kafka へ届けるための Kafka Connect 基盤が [`inventory-outbox-connect.yaml`](../../../quarkusdroneshop-ansible/openshift/dataproducts/inventory-outbox-connect.yaml) (`KafkaConnect` + `KafkaConnector`) で、コネクタイメージは [`kafka-connect/Dockerfile`](../../kafka-connect/Dockerfile) (Strimzi/AMQ Streams の `kafka-41-rhel9` ベース + Debezium PostgreSQL コネクタプラグイン) でビルドする。ビルド・登録は `./script/ocpdeploy.sh dataproducts debezium` に統合済み。詳細は [kafka-connect/README.md](../../kafka-connect/README.md) を参照。
 
 新規サイトに inventory をデプロイする際は、以下の順序で実行すること (デプロイ順序を誤ると `droneshop.outboxevent` が存在しない状態でコネクタが起動しようとして失敗する)。
 

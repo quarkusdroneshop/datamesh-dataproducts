@@ -62,7 +62,7 @@ def _badge(e, w, skipped=False):
 
 
 def _product_of(where):
-    m = re.match(r"(dataproduct-[\w-]+)/", where)
+    m = re.match(r"(?:dataproduct/)?(dataproduct-[\w-]+)/", where)
     return m.group(1) if m else None
 
 
@@ -97,7 +97,7 @@ def write_html(outdir, *, records, categories, checked, root, strict=False, self
     errs = [r for r in records if r[0] == "error"]
     warns = [r for r in records if r[0] == "warn"]
     failed = bool(errs or (strict and warns))
-    products = sorted(p.name for p in Path(root).glob("dataproduct-*") if p.is_dir())
+    products = sorted(p.name for p in (Path(root) / "dataproduct").glob("dataproduct-*") if p.is_dir())
     base = checked.get("_base")
 
     # 検査の種類ごと
@@ -114,8 +114,8 @@ def write_html(outdir, *, records, categories, checked, root, strict=False, self
     for p in products:
         pe = [r for r in errs if _product_of(r[2]) == p]
         pw = [r for r in warns if _product_of(r[2]) == p]
-        n_sql = len(list((Path(root) / p).rglob("*.sql")))
-        n_avsc = len(list((Path(root) / p).rglob("*.avsc")))
+        n_sql = len(list((Path(root) / "dataproduct" / p).rglob("*.sql")))
+        n_avsc = len(list((Path(root) / "dataproduct" / p).rglob("*.avsc")))
         prod_rows.append(f"<tr><td><code>{_e(p)}</code></td><td class='num'>{n_avsc}</td><td class='num'>{n_sql}</td>"
                          f"<td class='num'>{len(pe)}</td><td class='num'>{len(pw)}</td><td>{_badge(len(pe), len(pw))}</td></tr>")
     other_e = [r for r in errs if _product_of(r[2]) is None]

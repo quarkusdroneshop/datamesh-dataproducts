@@ -47,7 +47,7 @@ class Tree:
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def edit(self, rel, old, new, count=1):
-        p = self.tmp / rel if rel.split("/")[0] != "datamesh-dataproducts" and not rel.startswith("dataproduct-") else self.root / rel
+        p = self.tmp / rel if rel.split("/")[0] != "datamesh-dataproducts" and not rel.startswith(("dataproduct-", "dataproduct/")) else self.root / rel
         text = p.read_text(encoding="utf-8")
         assert old in text, f"{rel} に、変更の目印 {old!r} が、ありません (テストの目印を直す)"
         p.write_text(text.replace(old, new, count), encoding="utf-8")
@@ -86,44 +86,44 @@ class TestBaseline(Base):
 class TestExisting(Base):
     def test_avro_missing_default(self):
         def m(t):
-            t.edit_json("dataproduct-customer-360/schema/customer-360.avsc",
+            t.edit_json("dataproduct/dataproduct-customer-360/schema/customer-360.avsc",
                         lambda d: [f.pop("default") for f in d["fields"] if f["name"] == "lastLocation"])
         self.assertDetects("default がありません", m)
 
     def test_sql_unbalanced_paren(self):
         self.assertDetects("かっこの数が合いません", lambda t: t.edit(
-            "dataproduct-customer-360/flink/customer-360-job.sql", "INTERVAL '30' SECOND\n) WITH", "INTERVAL '30' SECOND\n WITH"))
+            "dataproduct/dataproduct-customer-360/flink/customer-360-job.sql", "INTERVAL '30' SECOND\n) WITH", "INTERVAL '30' SECOND\n WITH"))
 
     def test_unknown_variable(self):
         self.assertDetects("未知の変数", lambda t: t.edit(
-            "dataproduct-customer-360/flink/customer-360-job.sql", "${KAFKA_BOOTSTRAP_URLS}", "${KAFKA_BOOTSTRAP_URL}"))
+            "dataproduct/dataproduct-customer-360/flink/customer-360-job.sql", "${KAFKA_BOOTSTRAP_URLS}", "${KAFKA_BOOTSTRAP_URL}"))
 
     def test_from_undefined_table(self):
         self.assertDetects("CREATE TABLE されていません", lambda t: t.edit(
-            "dataproduct-customer-360/flink/customer-360-job.sql", "FROM order_events_src\nWHERE", "FROM order_events_srcx\nWHERE"))
+            "dataproduct/dataproduct-customer-360/flink/customer-360-job.sql", "FROM order_events_src\nWHERE", "FROM order_events_srcx\nWHERE"))
 
     def test_sink_column_typo(self):
         self.assertDetects("に無い列があります", lambda t: t.edit(
-            "dataproduct-customer-360/flink/customer-360-job.sql", "    lastOrderAt     TIMESTAMP(3),", "    lastOrderAtt    TIMESTAMP(3),"))
+            "dataproduct/dataproduct-customer-360/flink/customer-360-job.sql", "    lastOrderAt     TIMESTAMP(3),", "    lastOrderAtt    TIMESTAMP(3),"))
 
     def test_trino_view_column(self):
         self.assertDetects("ビューの列", lambda t: t.edit(
-            "dataproduct-customer-360/iceberg/customer-360-tables.sql", "    customer_name     VARCHAR,", "    customer_nme      VARCHAR,"))
+            "dataproduct/dataproduct-customer-360/iceberg/customer-360-tables.sql", "    customer_name     VARCHAR,", "    customer_nme      VARCHAR,"))
 
 
 # ───────── H. 型 ─────────
 class TestTypes(Base):
     def test_bigint_vs_int(self):
         self.assertDetects("型が違います", lambda t: t.edit(
-            "dataproduct-customer-360/flink/customer-360-job.sql", "    totalOrders     BIGINT,", "    totalOrders     INT,"))
+            "dataproduct/dataproduct-customer-360/flink/customer-360-job.sql", "    totalOrders     BIGINT,", "    totalOrders     INT,"))
 
     def test_decimal_scale(self):
         self.assertDetects("DECIMAL の桁が違います", lambda t: t.edit(
-            "dataproduct-customer-360/flink/customer-360-job.sql", "price DECIMAL(10,2)", "price DECIMAL(12,2)"))
+            "dataproduct/dataproduct-customer-360/flink/customer-360-job.sql", "price DECIMAL(10,2)", "price DECIMAL(12,2)"))
 
     def test_timestamp_precision(self):
         self.assertDetects("時刻の精度が違います", lambda t: t.edit(
-            "dataproduct-customer-360/flink/customer-360-job.sql", "    lastOrderAt     TIMESTAMP(3),", "    lastOrderAt     TIMESTAMP(6),"))
+            "dataproduct/dataproduct-customer-360/flink/customer-360-job.sql", "    lastOrderAt     TIMESTAMP(3),", "    lastOrderAt     TIMESTAMP(6),"))
 
     def test_source_may_omit_row_field(self):
         """読む側の ROW は、Avro より項目が少なくてよい (実際に稼働している)。誤検出しないこと"""
@@ -134,7 +134,7 @@ class TestTypes(Base):
 
 # ───────── L. Flink ジョブの名前 ─────────
 class TestJobNames(Base):
-    P = "dataproduct-customer-360/flink/customer-360-job.sql"
+    P = "dataproduct/dataproduct-customer-360/flink/customer-360-job.sql"
 
     def test_missing_name(self):
         self.assertDetects("pipeline.name' = '<プロダクト>", lambda t: t.edit(
@@ -164,15 +164,15 @@ class TestJobNames(Base):
 class TestInsert(Base):
     def test_arity(self):
         self.assertDetects("SELECT の列が", lambda t: t.edit(
-            "dataproduct-customer-360/flink/customer-360-job.sql", "    orderId         AS order_id,\n    eventTimestamp  AS event_timestamp\nFROM", "    orderId         AS order_id\nFROM"))
+            "dataproduct/dataproduct-customer-360/flink/customer-360-job.sql", "    orderId         AS order_id,\n    eventTimestamp  AS event_timestamp\nFROM", "    orderId         AS order_id\nFROM"))
 
     def test_unknown_source_column(self):
         self.assertDetects("読み込み元の表", lambda t: t.edit(
-            "dataproduct-customer-360/flink/customer-360-job.sql", "loyaltyMemberId AS loyalty_member_id,", "loyaltyMemberIdd AS loyalty_member_id,"))
+            "dataproduct/dataproduct-customer-360/flink/customer-360-job.sql", "loyaltyMemberId AS loyalty_member_id,", "loyaltyMemberIdd AS loyalty_member_id,"))
 
     def test_insert_type(self):
         self.assertDetects("型が違います", lambda t: t.edit(
-            "dataproduct-real-time-sales-trends/flink/sales-trends-job.sql",
+            "dataproduct/dataproduct-real-time-sales-trends/flink/sales-trends-job.sql",
             "CAST(COUNT(*) AS BIGINT)                   AS order_count,", "CAST(COUNT(*) AS STRING)                   AS order_count,"))
 
 
@@ -180,11 +180,11 @@ class TestInsert(Base):
 class TestTopics(Base):
     def test_unwritten_topic(self):
         self.assertDetects("書くものがありません", lambda t: t.edit(
-            "dataproduct-inventory-event/flink/component-stock-job.sql", "'topic' = 'inventory-out',", "'topic' = 'inventory-outt',"))
+            "dataproduct/dataproduct-inventory-event/flink/component-stock-job.sql", "'topic' = 'inventory-out',", "'topic' = 'inventory-outt',"))
 
     def test_subject_mismatch(self):
         self.assertDetects("subject が、表によって違います", lambda t: t.edit(
-            "dataproduct-customer-360/flink/customer-360-job.sql", "'value.avro-confluent.subject' = 'order-events-value'",
+            "dataproduct/dataproduct-customer-360/flink/customer-360-job.sql", "'value.avro-confluent.subject' = 'order-events-value'",
             "'value.avro-confluent.subject' = 'order-event-value'"))
 
 
@@ -237,7 +237,7 @@ class TestEvolution(Base):
 
     def test_required_field_added(self):
         def m(t):
-            t.edit_json("dataproduct-customer-360/schema/customer-360.avsc",
+            t.edit_json("dataproduct/dataproduct-customer-360/schema/customer-360.avsc",
                         lambda d: d["fields"].append({"name": "newRequired", "type": "string"}))
         m(self.t)
         e, _, out = self.t.run(base="HEAD")
@@ -246,13 +246,13 @@ class TestEvolution(Base):
         self.assertIn("default がありません", out)
 
     def test_optional_field_added_is_ok(self):
-        self.t.edit_json("dataproduct-customer-360/schema/customer-360.avsc",
+        self.t.edit_json("dataproduct/dataproduct-customer-360/schema/customer-360.avsc",
                          lambda d: d["fields"].append({"name": "newOptional", "type": ["null", "string"], "default": None}))
         _, _, out = self.t.run(base="HEAD")
         self.assertNotIn("後方互換ではありません", out)
 
     def test_type_change(self):
-        self.t.edit_json("dataproduct-customer-360/schema/customer-360.avsc",
+        self.t.edit_json("dataproduct/dataproduct-customer-360/schema/customer-360.avsc",
                          lambda d: [f.update(type="string") for f in d["fields"] if f["name"] == "totalOrders"])
         e, _, out = self.t.run(base="HEAD")
         self.assertGreater(e, 0, out)
@@ -269,7 +269,7 @@ class TestReport(Base):
         self.assertIn("dataproduct-customer-360", page)
 
     def test_report_lists_errors(self):
-        self.t.edit("dataproduct-customer-360/flink/customer-360-job.sql", "    totalOrders     BIGINT,", "    totalOrders     INT,")
+        self.t.edit("dataproduct/dataproduct-customer-360/flink/customer-360-job.sql", "    totalOrders     BIGINT,", "    totalOrders     INT,")
         out = self.t.tmp / "report"
         log = self.t.tmp / "self-test.log"
         log.write_text("Ran 3 tests in 0.1s\n\nOK\n", encoding="utf-8")

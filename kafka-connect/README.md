@@ -15,7 +15,7 @@ Strimzi (AMQ Streams) の `KafkaConnect` リソースは独自のエントリポ
 3. `./script/ocpdeploy.sh dataproducts debezium`
    このディレクトリの `Dockerfile` を OpenShift Docker Build でビルド・push し、[`inventory-outbox-connect.yaml`](../../quarkusdroneshop-ansible/openshift/dataproducts/inventory-outbox-connect.yaml) (`KafkaConnect` + `KafkaConnector`) を適用する。DB パスワード (`droneshopdb-pguser-droneshopadmin`) は実行時に Secret から取得して埋め込まれる (YAML 自体には含まれない)。
 4. `./script/ocpdeploy.sh dataproducts deploy dataproduct-inventory-event`
-   [Dataproduct Inventory Event](../dataproduct-inventory-event/README.md) (旧名 Drone Component Stock) の Flink ジョブを投入し、`inventory-out` → `dataproduct-component-stock-quantity` の変換を開始する。
+   [Dataproduct Inventory Event](../dataproduct/dataproduct-inventory-event/README.md) (旧名 Drone Component Stock) の Flink ジョブを投入し、`inventory-out` → `dataproduct-component-stock-quantity` の変換を開始する。
 
 状態確認: `oc get kafkaconnect,kafkaconnector -n quarkusdroneshop-demo`
 

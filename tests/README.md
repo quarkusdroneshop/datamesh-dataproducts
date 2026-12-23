@@ -22,7 +22,7 @@ python3 -m unittest discover -s tests          # 検査自体のテスト (欠�
 | D | Flink の Avro の表 ⇔ スキーマ: 列がスキーマの項目と一致する。書き込む側 (シンク) は、必須の項目が欠けていない |
 | E | Iceberg の DDL ⇔ Trino のビュー: ビューが読む表と列が、DDL にある |
 | F | Flink から Iceberg への `INSERT` 先が、Iceberg の DDL にある |
-| G | スキーマの複製のずれ: `datamesh-console/schemas/` とアプリ (`quarkusdroneshop-*`) の `.avsc` が、元 (`dataproduct-*/schema/`) と一致する。Flink が自動生成したスキーマ (`org.apache.flink.avro.generated`) は、項目名の構造だけを比べる。`eval/` の下は、警告 |
+| G | スキーマの複製のずれ: `datamesh-console/schemas/` とアプリ (`quarkusdroneshop-*`) の `.avsc` が、元 (`dataproduct/dataproduct-*/schema/`) と一致する。Flink が自動生成したスキーマ (`org.apache.flink.avro.generated`) は、項目名の構造だけを比べる。`eval/` の下は、警告 |
 | H | 型の一致: Avro ⇔ Flink の Kafka の表を、名前だけでなく、型 (`BIGINT` と `INT`、`DECIMAL` の桁、`TIMESTAMP` の精度、`ROW` の中身) で比べる。読む側の `ROW` は、Avro より項目が少なくてよい。書く側 (シンク) は、少ないとエラー |
 | I | Flink の `INSERT`: `SELECT` の列数が、書き込み先と同じ。`SELECT` の列が、読み込み元にある。型が、書き込み先に合う (数値の拡大は、許す。時刻の精度の違いは、警告)。名前が別の列と入れ替わっていると、警告 |
 | J | トピックのつながり: 読むトピックを、書くもの (Flink のシンク、またはアプリ) がある。同じトピックの Avro subject が、表の間で一致する。書かれるのに読まれないトピックと、複数のプロダクトが書くトピックは、警告 |

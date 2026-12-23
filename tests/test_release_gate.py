@@ -136,7 +136,7 @@ class TestEvaluate(Base):
         self.assertEqual({v["level"] for v in r["products"].values()}, {"unchanged"})
 
     def test_job_logic_change_is_auto(self):
-        self.t.edit(f"{self.C360}/flink/customer-360-job.sql", "WHERE eventType = 'ORDER_PLACED' AND lineItem.name IS NOT NULL AND lineItem.name <> ''",
+        self.t.edit(f"dataproduct/{self.C360}/flink/customer-360-job.sql", "WHERE eventType = 'ORDER_PLACED' AND lineItem.name IS NOT NULL AND lineItem.name <> ''",
                     "WHERE eventType = 'ORDER_PLACED' AND lineItem.name IS NOT NULL")
         r = self.gate()
         self.assertEqual(self.level(r, self.C360), "auto", r["products"][self.C360])
@@ -146,7 +146,7 @@ class TestEvaluate(Base):
 
     def _add_optional(self, with_copy):
         add = lambda d: d["fields"].append({"name": "newOptional", "type": ["null", "string"], "default": None})  # noqa: E731
-        self.t.edit_json(f"{self.C360}/schema/customer-360.avsc", add)
+        self.t.edit_json(f"dataproduct/{self.C360}/schema/customer-360.avsc", add)
         if with_copy:
             if not (self.t.tmp / self.COPY).exists():
                 self.skipTest("datamesh-console の複製が、ありません")
@@ -168,7 +168,7 @@ class TestEvaluate(Base):
         self.assertIn("[G]", r["products"][self.C360]["reasons"][0])
 
     def test_type_change_in_schema_needs_a_human_and_lists_impact(self):
-        self.t.edit_json(f"{self.C360}/schema/customer-360.avsc", lambda d: d["fields"][2].update(type="string") if d["fields"][2]["type"] != "string" else d["fields"][3].update(type="string"))
+        self.t.edit_json(f"dataproduct/{self.C360}/schema/customer-360.avsc", lambda d: d["fields"][2].update(type="string") if d["fields"][2]["type"] != "string" else d["fields"][3].update(type="string"))
         r = self.gate()
         p = r["products"][self.C360]
         self.assertTrue(any(c["severity"] == "breaking" and c["kind"] == "schema" for c in p["changes"]), p["changes"])
@@ -186,14 +186,14 @@ class TestEvaluate(Base):
             raise AssertionError("enum が、ありません")
         import json
         from pathlib import Path
-        for p in Path(self.t.root).glob("dataproduct-*/schema/*.avsc"):
+        for p in Path(self.t.root).glob("dataproduct/dataproduct-*/schema/*.avsc"):
             d = json.loads(p.read_text(encoding="utf-8"))
             try:
                 f(d)
             except AssertionError:
                 continue
             p.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
-            product = p.relative_to(self.t.root).parts[0]
+            product = p.relative_to(self.t.root).parts[1]
             break
         else:
             self.skipTest("enum を持つスキーマが、ありません")
@@ -202,7 +202,7 @@ class TestEvaluate(Base):
         self.assertFalse(r["release_ok"])
 
     def test_checker_error_blocks_only_that_product(self):
-        self.t.edit(f"{self.C360}/flink/customer-360-job.sql", "${KAFKA_BOOTSTRAP_URLS}", "${KAFKA_URL}")
+        self.t.edit(f"dataproduct/{self.C360}/flink/customer-360-job.sql", "${KAFKA_BOOTSTRAP_URLS}", "${KAFKA_URL}")
         r = self.gate()
         self.assertEqual(self.level(r, self.C360), "blocked")
         self.assertEqual(r["decision"], "blocked")
@@ -216,8 +216,8 @@ class TestEvaluate(Base):
 
     def test_release_scripts_change_holds_every_deployed_product(self):
         # ArgoCD 化していないプロダクトを、作る (今のリポジトリは、全プロダクトが ArgoCD 化済みなので、customer-360 の配備物を消す)
-        shutil.rmtree(self.t.root / self.C360 / "deploy")
-        (self.t.root / self.C360 / "kustomization.yaml").unlink()
+        shutil.rmtree(self.t.root / "dataproduct" / self.C360 / "deploy")
+        (self.t.root / "dataproduct" / self.C360 / "kustomization.yaml").unlink()
         shutil.rmtree(self.t.root / "sites/bsite/customer-360")
         self._git("add", "-A")
         self._git("commit", "-q", "-m", "customer-360 を、ArgoCD 化していない状態にする")
@@ -234,7 +234,7 @@ class TestEvaluate(Base):
         shutil.copytree(self.t.root / "sites/asite/order-events", self.t.root / "sites/bsite/order-events")
 
     def test_site_ignores_errors_of_products_not_in_that_site(self):
-        self.t.edit(f"{self.C360}/flink/customer-360-job.sql", "${KAFKA_BOOTSTRAP_URLS}", "${KAFKA_URL}")
+        self.t.edit(f"dataproduct/{self.C360}/flink/customer-360-job.sql", "${KAFKA_BOOTSTRAP_URLS}", "${KAFKA_URL}")
         r = self.site_gate("asite")
         self.assertNotIn(self.C360, r["products"], "A サイトに配備していないプロダクトは、判定に入れない")
         self.assertIn(self.C360, r["other_site_products"])
@@ -242,7 +242,7 @@ class TestEvaluate(Base):
         self.assertEqual(self.gate()["decision"], "blocked", "サイトを指定しなければ、今までどおり、止める")
 
     def test_site_still_blocks_on_its_own_product(self):
-        self.t.edit("dataproduct-order-events/flink/orders-events-job.sql", "${KAFKA_BOOTSTRAP_URLS}", "${KAFKA_URL}")
+        self.t.edit("dataproduct/dataproduct-order-events/flink/orders-events-job.sql", "${KAFKA_BOOTSTRAP_URLS}", "${KAFKA_URL}")
         r = self.site_gate("asite")
         self.assertEqual(self.level(r, "dataproduct-order-events"), "blocked")
 
@@ -268,7 +268,7 @@ class TestEvaluate(Base):
 
     def test_site_applications_only_that_site(self):
         self.add_bsite()
-        self.edit_root("dataproduct-order-events/flink/orders-events-job.sql", "SET 'pipeline.name'", "-- c\nSET 'pipeline.name'")
+        self.edit_root("dataproduct/dataproduct-order-events/flink/orders-events-job.sql", "SET 'pipeline.name'", "-- c\nSET 'pipeline.name'")
         self.assertEqual(self.site_gate("asite")["products"]["dataproduct-order-events"]["applications"], ["datamesh-order-events"])
 
     def test_blocks_site_rules(self):
@@ -284,7 +284,7 @@ class TestEvaluate(Base):
             return subprocess.run([sys.executable, "-I", str(__import__("pathlib").Path(G.__file__).parent / "check_dataproducts.py"),
                                    "--root", str(self.t.root), "--repo-root", str(self.t.tmp), "--strict", *extra],
                                   capture_output=True, text=True)
-        self.t.edit(f"{self.C360}/flink/customer-360-job.sql", "${KAFKA_BOOTSTRAP_URLS}", "${KAFKA_URL}")
+        self.t.edit(f"dataproduct/{self.C360}/flink/customer-360-job.sql", "${KAFKA_BOOTSTRAP_URLS}", "${KAFKA_URL}")
         self.assertEqual(run().returncode, 1)
         r = run("--site", "asite")
         self.assertEqual(r.returncode, 0, r.stdout[-400:])

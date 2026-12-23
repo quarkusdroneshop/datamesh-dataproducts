@@ -31,9 +31,23 @@ class GateError(Exception):
     pass
 
 
+PRODUCTS_DIR = "dataproduct"      # プロダクトは、dataproduct/dataproduct-<名前>/ に置く (以前は、リポジトリの直下だった)
+
+
+def norm_rel(rel):
+    """dataproduct/dataproduct-x/... も、以前の dataproduct-x/... も、dataproduct-x/... にそろえる"""
+    rel = str(rel)
+    return rel[len(PRODUCTS_DIR) + 1:] if rel.startswith(PRODUCTS_DIR + "/") else rel
+
+
 def product_of(rel):
-    first = str(rel).split("/")[0]
+    first = norm_rel(rel).split("/")[0]
     return first if first.startswith("dataproduct-") else None
+
+
+def product_dirs(root):
+    """プロダクトのディレクトリ (dataproduct/dataproduct-*)"""
+    return sorted(p for p in (Path(root) / PRODUCTS_DIR).glob("dataproduct-*") if p.is_dir())
 
 
 def norm_topic(topic):
@@ -69,7 +83,7 @@ def extract_base(root, base, dest):
         products.add(p)
         if rel.endswith((".sql", ".avsc")):
             text = _git(root, "show", f"{base}:./{rel}")
-            out = Path(dest) / rel
+            out = Path(dest) / PRODUCTS_DIR / norm_rel(rel)      # 以前の置き場所 (dataproduct-x/) の版も、今の置き場所にそろえる
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_text(text, encoding="utf-8")
     return products
@@ -305,7 +319,7 @@ def classify_files(files, deploy_products, site=None):
         res.setdefault(p, {"deploy": [], "job": [], "interface": []})[kind].append(f)
 
     for f in files:
-        parts = f.split("/")
+        parts = norm_rel(f).split("/")
         if parts[0] == "release":
             for p in deploy_products:
                 add(p, "deploy", f)
@@ -359,11 +373,11 @@ def evaluate(root, repo_root, base, strict=True, site=None):
             parts = rel.split("/")
             if len(parts) >= 4 and parts[0] == "sites" and parts[1] == site and parts[3] == "kustomization.yaml":
                 keep.add(f"dataproduct-{parts[2]}")
-    deploy_products = sorted(p.name for p in root.glob("dataproduct-*") if (p / "deploy" / "jobs.yaml").exists() and (keep is None or p.name in keep))
+    deploy_products = sorted(p.name for p in product_dirs(root) if (p / "deploy" / "jobs.yaml").exists() and (keep is None or p.name in keep))
     files = changed_files(root, base)
     by_file = classify_files(files, deploy_products, site)
     errors = [r for r in head["records"] if r[0] == "error" or (strict and r[0] == "warn")]
-    all_products = sorted({p.name for p in root.glob("dataproduct-*") if p.is_dir()} | base_products)
+    all_products = sorted({p.name for p in product_dirs(root)} | base_products)
     other_site = sorted(set(all_products) - keep) if keep is not None else []
     if keep is not None:
         all_products = [p for p in all_products if p in keep]
@@ -372,7 +386,7 @@ def evaluate(root, repo_root, base, strict=True, site=None):
               "products": {}}
     for p in all_products:
         existed = p in base_products
-        exists = (root / p).is_dir()
+        exists = (root / PRODUCTS_DIR / p).is_dir()
         changes = diff_product(p, base_iface.get(p, _empty()) if existed else None, head_iface.get(p, _empty()) if exists else None)
         if existed and not exists:
             changes = [_change("breaking", "product", p, "プロダクトが削除された")]

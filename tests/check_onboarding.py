@@ -142,7 +142,7 @@ SITE_DIR = {"A": "asite", "B": "bsite", "C": "csite"}
 
 def check_scope(rep, branch, name, base_ref, site="B"):
     # 依頼の定義と、全項目コピーの配備物 (Console が生成する) だけ
-    prefixes = ("onboarding/%s/" % name, "dataproduct-%s/" % name, "sites/%s/%s/" % (SITE_DIR.get(site, "x"), name))
+    prefixes = ("onboarding/%s/" % name, "dataproduct/dataproduct-%s/" % name, "sites/%s/%s/" % (SITE_DIR.get(site, "x"), name))
     prefix = prefixes[0]
     rc, out = _git(["fetch", "-q", "--depth=50", "origin", "+refs/heads/main:refs/remotes/origin/main"], branch)       # main との比較元を、ブランチ側に用意する (ブランチだけの clone でも、origin/main を作る)
     rc, mb = _git(["merge-base", base_ref, "HEAD"], branch)
@@ -206,9 +206,9 @@ def _load_gen_deploy(main):
 
 
 def check_generated(rep, branch, main, a):
-    """全項目コピーの配備物 (dataproduct-<名前>/) があるときだけ。main の生成器の出力と、一致すること (手で直した・古い生成器の出力を、止める)"""
+    """全項目コピーの配備物 (dataproduct/dataproduct-<名前>/) があるときだけ。main の生成器の出力と、一致すること (手で直した・古い生成器の出力を、止める)"""
     product = "dataproduct-%s" % a.name
-    pdir = Path(branch) / product
+    pdir = Path(branch) / "dataproduct" / product
     if not pdir.is_dir():
         rep.warn("generated", "全項目コピーの配備物が、生成器の出力と一致する", "配備物がありません (定義と雛形だけ。Sync しても、動くものはありません)"); return
     need = [pdir / "schema" / ("%s.avsc" % a.name), pdir / "flink" / ("%s-copy.sql" % a.name), pdir / "deploy" / "topics.yaml"]
