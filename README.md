@@ -39,30 +39,41 @@ QuarkusDroneShop におけるドメイン間のイベント処理・データア
 ### ディレクトリ構成
 
 ```
-dataproducts/
-  <product-name>/
+dataproduct/
+  dataproduct-<name>/
     schema/    Apicurio 登録用 Avro スキーマ
     flink/     Flink Job (SQL / DataStream)
     iceberg/   Iceberg テーブル DDL
     trino/     Trino 公開ビュー定義
+    deploy/    KafkaTopic・Flink ジョブの定義 (gen_deploy.py が生成)
     README.md  プロダクト個別の設計・ソース・SLA
+sites/<asite|bsite|csite>/<name>/   サイトごとの値 (トピック名など)。ArgoCD Application が見る
+release/     gen_deploy.py (配備物の生成)・リリース用スクリプト・onboarding (Topic のデータプロダクト化のリリース)
+pipeline/    Tekton: リリースの品質ゲート・オンボーディングの検査
+tests/       静的な検査 (tests/README.md)
+platform/    サイトの基盤 (serverless: OpenShift Serverless / Knative。未適用)
+docs/        ArgoCD リリースの設計・各サイトの初回リリースの手順書
+kafka-connect/  Debezium 用 Kafka Connect のイメージ
 ```
 
 ## データプロダクト一覧
 
-| データプロダクト | 状態 | 概要 | 主なソース(既存トピック) |
+| データプロダクト | サイト | 概要 | 主なソース(既存トピック) |
 |---|---|---|---|
-| [OrderEvents](dataproduct/dataproduct-order-events/README.md) | 実装済み(スキーマ・Flink・Iceberg・Trino雛形) | 全ドメイン共通の正規化済み注文イベント。他プロダクトの土台となるハブ | `orders-in`, `orders-up`(qdca10 / qdca10pro / counter) |
-| [Real-time Sales Trends](dataproduct/dataproduct-real-time-sales-trends/README.md) | 実装済み(同上) | 売上のリアルタイム集計(5分・日次) | OrderEvents |
-| [Dataproduct Inventory Event](dataproduct/dataproduct-inventory-event/README.md) | 実装済み(同上) | 部品補充の現在ステータス・履歴 | `inventory-in`, `inventory-out`, `inventory-live` |
-| [Inventory Analytics](dataproduct/dataproduct-inventory-analytics/README.md) | 実装済み(同上) | 在庫消費速度・欠品リスク分析 | Dataproduct Inventory Event, OrderEvents |
-| [Assembly Lead Time QDCA10](dataproduct/dataproduct-assembly-lead-time-qdca10/README.md) | 実装済み(同上) | QDCA10 組立工程のリードタイム | OrderEvents(qdca10 由来) |
-| [Assembly Lead Time QDCA10pro](dataproduct/dataproduct-assembly-lead-time-qdca10pro/README.md) | 実装済み(同上) | QDCA10pro 組立工程のリードタイム | OrderEvents(qdca10pro 由来) |
-| [Customer 360](dataproduct/dataproduct-customer-360/README.md) | 実装済み(同上) | 顧客プロファイルの統合ビュー | `loyalty-updates`, `rewards`, Postgres CDC(`postgresql-prod.dronedb.public.customers`), OrderEvents |
+| [OrderEvents](dataproduct/dataproduct-order-events/README.md) | A | 全ドメイン共通の正規化済み注文イベント。他プロダクトの土台となるハブ | `orders-in`, `orders-up`(qdca10 / qdca10pro / counter) |
+| [Real-time Sales Trends](dataproduct/dataproduct-real-time-sales-trends/README.md) | C | 売上のリアルタイム集計(5分・日次) | OrderEvents |
+| [Dataproduct Inventory Event](dataproduct/dataproduct-inventory-event/README.md) | B | 部品補充の現在ステータス・履歴 | `inventory-in`, `inventory-out`, `inventory-live` |
+| [Inventory Analytics](dataproduct/dataproduct-inventory-analytics/README.md) | B | 在庫消費速度・欠品リスク分析 | Dataproduct Inventory Event, OrderEvents |
+| [Assembly Order Work](dataproduct/dataproduct-assembly-order-work/README.md) | B | Counter が QDCA10 / QDCA10pro に依頼した組立業務を、在庫と束ねた明細ごとの現在状態 | OrderEvents, Inventory |
+| [Assembly Line QDCA10](dataproduct/dataproduct-assembly-line-qdca10/README.md) / [QDCA10pro](dataproduct/dataproduct-assembly-line-qdca10pro/README.md) | B | 組立工程の結果 (旧名: Assembly Result) | OrderEvents(qdca10 / qdca10pro 由来) |
+| [Assembly Lead Time QDCA10](dataproduct/dataproduct-assembly-lead-time-qdca10/README.md) / [QDCA10pro](dataproduct/dataproduct-assembly-lead-time-qdca10pro/README.md) | C | 組立工程のリードタイム | OrderEvents(`LINE_ITEM_STATUS_CHANGED`) |
+| [Customer 360](dataproduct/dataproduct-customer-360/README.md) | B | 顧客プロファイルの統合ビュー | `loyalty-updates`, `rewards`, Postgres CDC(`postgresql-prod.dronedb.public.customers`), OrderEvents |
 
-依存関係: OrderEvents(ハブ) → Real-time Sales Trends / Dataproduct Inventory Event(独立) → Inventory Analytics(Dataproduct Inventory Event + OrderEvents) / Assembly Lead Time QDCA10 / QDCA10pro / Customer 360。
+サイトは、プロダクトを Flink で動かし、出力トピックを持つサイト (A / B / C)。他のサイトへは MirrorMaker2 が `shop-bsite.<topic>` のような名前で複製する。
 
-「実装済み」は Flink SQL・Iceberg DDL・Trino ビュー・Apicurio 用 Avro スキーマの雛形が揃った状態を指す。実際の Flink クラスタ・Apicurio Service Registry・Trino への接続先(URL・認証情報)が未確定のため、デプロイ(`quarkusdroneshop-ansible` へのタスク追加)は別途行う。
+依存関係: OrderEvents(ハブ) → Real-time Sales Trends / Assembly Order Work / Assembly Line / Assembly Lead Time / Customer 360。Dataproduct Inventory Event(独立) → Inventory Analytics(+ OrderEvents) / Assembly Order Work。
+
+新しい Topic のデータプロダクト化は、Developer Hub → Datamesh Console の承認 → ブランチ `dataproduct/<名前>` の検査 → ArgoCD の Sync の順で進める (`datamesh-console/README.md`、`docs/onboarding-release-design.md`)。
 
 ## ガバナンス・カタログ連携
 
@@ -78,20 +89,18 @@ dataproducts/
 
 ## デプロイ手順
 
-Operator が OperatorHub 上に存在するもの(Flink Kubernetes Operator)は `quarkusdroneshop-ansible/script/ocpdeploy.sh` にまとめている。Trino は公式 Operator が存在しないため Helm チャートで導入するが、同じく `ocpdeploy.sh` から実行する。
+基盤 (Flink Kubernetes Operator・Trino・Lakekeeper・Debezium) は `quarkusdroneshop-ansible/script/ocpdeploy.sh dataproducts <サブコマンド>` で、サイトごとに入れる。
 
 ```
-# 1. Flink Operator インストール + Trino (Helm) デプロイ
-#    事前に Keycloak へ trino-coordinator クライアントを作成し、
+# 1. Flink Operator + Trino (Helm)。事前に Keycloak へ trino-coordinator クライアントを作成し、
 #    Secret trino-oidc (KEYCLOAK_ISSUER_URL / TRINO_OIDC_CLIENT_ID / TRINO_OIDC_CLIENT_SECRET) を作成しておく
 ./script/ocpdeploy.sh dataproducts setup
-
-# 2. スキーマ登録 (Apicurio, Keycloak OIDC 認証)
-KEYCLOAK_TOKEN_URL=... REGISTRY_CLIENT_ID=... REGISTRY_CLIENT_SECRET=... APICURIO_REGISTRY_URL=... \
-    ./script/ocpdeploy.sh dataproducts schemas
-
-# 3. Flink Session Cluster 起動 + 依存順(OrderEvents → 後続)でジョブ投入
-./script/ocpdeploy.sh dataproducts deploy
+./script/ocpdeploy.sh dataproducts lakekeeper    # Iceberg REST Catalog
+./script/ocpdeploy.sh dataproducts debezium      # inventory Outbox 用 (B サイト)
 ```
 
-関連ファイル: [flink-operator.yaml](../quarkusdroneshop-ansible/openshift/flink-operator.yaml), [flink-session-cluster.yaml](../quarkusdroneshop-ansible/openshift/dataproducts/flink-session-cluster.yaml), [trino-values.yaml](../quarkusdroneshop-ansible/openshift/dataproducts/trino-values.yaml), [trino-access-control-rules.json](../quarkusdroneshop-ansible/openshift/dataproducts/trino-access-control-rules.json), [register-schemas.sh](../quarkusdroneshop-ansible/script/register-schemas.sh), [submit-flink-jobs.sh](../quarkusdroneshop-ansible/script/submit-flink-jobs.sh)。
+プロダクト (スキーマの登録・Flink ジョブの入れ替え) は、**ArgoCD の Application `datamesh-<name>`** (サイト × プロダクト、手動 Sync) でリリースする。`sites/<site>/<name>` を見て、wave 1 でスキーマを登録 (互換性の違反は Sync を止める)、wave 2 で同名の古いジョブを止めて投入する。手順と品質ゲートは [docs/argocd-release.md](docs/argocd-release.md)、サイトの初回は `docs/runbook-*.md`。配備物は `python3 release/gen_deploy.py <name> --sites <site>` で生成し、手で直さない。
+
+`ocpdeploy.sh dataproducts schemas` / `deploy` は、ArgoCD 移行前の経路としてスクリプトに残っているが、リリースの正規の経路は ArgoCD である。
+
+関連ファイル: [flink-operator.yaml](../quarkusdroneshop-ansible/openshift/flink-operator.yaml), [flink-session-cluster.yaml](../quarkusdroneshop-ansible/openshift/dataproducts/flink-session-cluster.yaml), [trino-values.yaml](../quarkusdroneshop-ansible/openshift/dataproducts/trino-values.yaml), [trino-access-control-rules.json](../quarkusdroneshop-ansible/openshift/dataproducts/trino-access-control-rules.json)。
