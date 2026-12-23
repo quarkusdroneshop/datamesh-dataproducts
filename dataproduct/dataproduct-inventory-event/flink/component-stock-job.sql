@@ -112,9 +112,9 @@ FROM inventory_out;
 -- =========================================================
 
 CREATE TABLE component_stock_quantity (
-    item              STRING,
-    quantity          BIGINT,
-    lastRestockedAt   TIMESTAMP(3),
+    item              STRING NOT NULL,
+    quantity          BIGINT NOT NULL,
+    lastRestockedAt   TIMESTAMP(3) NOT NULL,
     PRIMARY KEY (item) NOT ENFORCED
 ) WITH (
     'connector' = 'upsert-kafka',
@@ -123,7 +123,10 @@ CREATE TABLE component_stock_quantity (
     'key.format' = 'raw',
     'value.format' = 'avro-confluent',
     'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v6',
-    'value.avro-confluent.subject' = 'component-stock-quantity-value'
+    'value.avro-confluent.subject' = 'component-stock-quantity-value',
+    -- 登録するスキーマを指定する (schema/component-stock-quantity.avsc と同じ)。指定しないと、Flink が作るスキーマの
+    -- レコード名が違い、Apicurio が非互換 (409) として拒否する。列の型と NOT NULL も、スキーマと一致させる。
+    'value.avro-confluent.schema' = '{"type":"record","name":"ComponentStockQuantity","namespace":"io.quarkusdroneshop.dataproducts.componentstock","doc":"item (ドローン品目) ごとの現在庫数。RestockCompletedEvent (inventory ドメイン) 由来で、実際に補充が完了した時点の数量のみを反映する。QDCA10/QDCA10pro など下流サービスがローカルキャッシュを構築するための公開トピック。","fields":[{"name":"item","type":"string","doc":"QDC_A101 等の品目コード"},{"name":"quantity","type":"long"},{"name":"lastRestockedAt","type":{"type":"long","logicalType":"timestamp-millis"}}]}'
 );
 
 SET 'pipeline.name' = 'component-stock-quantity-from-restock';
