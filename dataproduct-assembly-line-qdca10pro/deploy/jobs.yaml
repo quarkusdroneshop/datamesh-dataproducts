@@ -1,0 +1,30 @@
+# 生成: release/gen_deploy.py。手で直さない。
+# Sync の順序: wave 0 = ConfigMap / KafkaTopic → wave 1 = スキーマ登録 → wave 2 = ジョブの入れ替え (SQL ごと)
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: assembly-line-qdca10pro-register-schemas
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  backoffLimit: 0           # 失敗したら、すぐに Sync を止める (再試行しない)
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: register
+          image: registry.access.redhat.com/ubi9/python-311:latest
+          command: ["python3", "/scripts/register_schemas.py", "/schemas"]
+          envFrom:
+            - secretRef: {name: dataproducts-flink-auth}
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts}
+            - {name: schemas, mountPath: /schemas}
+      volumes:
+        - name: scripts
+          configMap: {name: dp-release-scripts}
+        - name: schemas
+          configMap: {name: assembly-line-qdca10pro-schemas}

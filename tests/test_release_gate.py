@@ -215,6 +215,12 @@ class TestEvaluate(Base):
         self.assertEqual(r["hold"], ["dp-asite-order-events"])
 
     def test_release_scripts_change_holds_every_deployed_product(self):
+        # ArgoCD 化していないプロダクトを、作る (今のリポジトリは、全プロダクトが ArgoCD 化済みなので、customer-360 の配備物を消す)
+        shutil.rmtree(self.t.root / self.C360 / "deploy")
+        (self.t.root / self.C360 / "kustomization.yaml").unlink()
+        shutil.rmtree(self.t.root / "sites/bsite/customer-360")
+        self._git("add", "-A")
+        self._git("commit", "-q", "-m", "customer-360 を、ArgoCD 化していない状態にする")
         self.edit_root("release/base/scripts/flink_submit.sh", "set -e", "set -e\n# 変更")
         r = self.gate()
         self.assertEqual(self.level(r, "dataproduct-order-events"), "manual")

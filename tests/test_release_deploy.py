@@ -38,7 +38,12 @@ class TestGeneratedDeploy(unittest.TestCase):
             for d in sorted((ROOT / "sites").glob(f"*/{gen.short(product)}")):
                 r = subprocess.run(["kustomize", "build", str(d)], capture_output=True, text=True)
                 self.assertEqual(r.returncode, 0, f"{d.relative_to(ROOT)}: {r.stderr[:300]}")
-                for kind in ("kind: Job", "kind: KafkaTopic", "argocd.argoproj.io/sync-wave: \"1\"", "argocd.argoproj.io/sync-wave: \"2\""):
+                kinds = ["kind: Job", "argocd.argoproj.io/sync-wave: \"1\""]          # スキーマ登録 (wave 1) は、全プロダクトにある
+                if list((ROOT / product / "flink").glob("*.sql")):
+                    kinds.append("argocd.argoproj.io/sync-wave: \"2\"")                  # ジョブの入れ替えは、SQL があるときだけ
+                if (ROOT / product / "deploy" / "topics.yaml").exists():
+                    kinds.append("kind: KafkaTopic")
+                for kind in kinds:
                     self.assertIn(kind, r.stdout, f"{d.relative_to(ROOT)}: {kind}")
 
     def test_every_flink_job_is_named_in_submit_job(self):

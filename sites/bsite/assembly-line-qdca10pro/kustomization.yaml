@@ -1,0 +1,6 @@
+# 生成: release/gen_deploy.py。bsite の dataproduct-assembly-line-qdca10pro は、スキーマ登録だけ (Flink ジョブなし)。サイトごとの値は、ない。
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: quarkusdroneshop-demo
+resources:
+  - ../../../dataproduct-assembly-line-qdca10pro

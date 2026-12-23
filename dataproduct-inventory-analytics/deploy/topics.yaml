@@ -1,0 +1,26 @@
+# B サイトで、すでに動いているトピックと同じ設定 (2026-12-23 に、実機から写した)。inventory_turnover は、KafkaTopic が無く、Kafka に直接ある (設定は、既定のまま)。
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: dataproduct-stockout-risk
+  namespace: quarkusdroneshop-demo
+  labels:
+    strimzi.io/cluster: shop-cluster
+spec:
+  partitions: 10
+  replicas: 3
+  config:
+    retention.ms: -1
+    cleanup.policy: compact
+    segment.bytes: 1073741824
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: inventory_turnover
+  namespace: quarkusdroneshop-demo
+  labels:
+    strimzi.io/cluster: shop-cluster
+spec:
+  partitions: 10
+  replicas: 3

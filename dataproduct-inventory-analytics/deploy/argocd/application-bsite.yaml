@@ -1,0 +1,23 @@
+# bsite の dataproduct-inventory-analytics。自動 Sync は、設定しない。
+# Pipeline (品質ゲート) が、通ったときだけ Sync する。通らなければ OutOfSync のまま止まり、人が差分を見て Sync する。
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: dp-bsite-inventory-analytics
+  namespace: openshift-gitops
+  annotations:
+    quarkusdroneshop.io/quality-gate: "none"
+  labels:
+    quarkusdroneshop.io/dataproduct: dataproduct-inventory-analytics
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/nmushino/datamesh-dataproducts.git
+    targetRevision: main
+    path: sites/bsite/inventory-analytics
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: quarkusdroneshop-demo
+  syncPolicy:
+    syncOptions:
+      - PruneLast=true

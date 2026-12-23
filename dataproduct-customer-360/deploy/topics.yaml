@@ -1,0 +1,15 @@
+# B サイトで、すでに動いているトピックと同じ設定 (2026-12-23 に、実機から写した)。Application を作っても、トピックは変わらない。
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: dataproduct-customer-360
+  namespace: quarkusdroneshop-demo
+  labels:
+    strimzi.io/cluster: shop-cluster
+spec:
+  partitions: 10
+  replicas: 3
+  config:
+    retention.ms: -1
+    cleanup.policy: compact
+    segment.bytes: 1073741824

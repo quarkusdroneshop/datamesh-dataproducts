@@ -6,6 +6,7 @@
 生成するもの (すでにあれば、上書き):
   <product>/kustomization.yaml                  SQL とスキーマの ConfigMap と、リリース用の Job (基本)
   <product>/deploy/jobs.yaml                    スキーマ登録の Job (wave 1) と、ジョブ入れ替えの Job (wave 2, SQL ごと)
+                                                (flink/*.sql が無いプロダクトは、スキーマ登録の Job だけ)
   <product>/deploy/topics.yaml                  KafkaTopic (--topics を渡したとき)
   sites/<site>/<product 名 (dataproduct- なし)>/kustomization.yaml   サイトごとの値 (トピック名など) の ConfigMap
                                                 (base の外に置く: base の中に置くと、kustomize が循環と判断する)
@@ -34,6 +35,10 @@ SITES = {
               # order-events を、A のミラーから読むので、A の Registry で読む。URL は Sandbox ごとに変わる (変えたら、再生成する)。
               "ORDER_EVENTS_REGISTRY_URL": "http://droneshop-apicurioregistry-kafkasql.quarkusdroneshop-demo.router-default.apps.ocp.5v9sq.sandbox3948.opentlc.com"},
 }
+# bsite は、SQL が ${ORDER_EVENTS_REGISTRY_URL} を使うプロダクトにだけ、A の Registry URL を足す
+# (order-events を、A のミラー (shop-asite.*) から読む。ミラーの schema-id は、A の Registry のもの)。
+# inventory-events は、bsite 自身が出すので、自分の Registry でよい (flink_submit.sh が、補う)。URL は Sandbox ごとに変わる (変えたら、再生成する)。
+BSITE_ORDER_EVENTS_REGISTRY_URL = "http://droneshop-apicurioregistry-kafkasql.quarkusdroneshop-demo.router-default.apps.ocp.5v9sq.sandbox3948.opentlc.com"
 COMMON_ENV = {"ICEBERG_REST_CATALOG_URL": "http://dataproducts-lakekeeper:8181/catalog", "FLINK_REST_HOST": "dataproducts-flink-rest"}
 PY_IMAGE = "registry.access.redhat.com/ubi9/python-311:latest"
 FLINK_IMAGE = "apache/flink:1.19-java17"
@@ -48,6 +53,10 @@ def kustomization(product, sqls, schemas, has_topics):
     res = ["  - deploy/jobs.yaml"] + (["  - deploy/topics.yaml"] if has_topics else [])
     sql_files = "".join(f"      - flink/{p.name}\n" for p in sqls)
     schema_files = "".join(f"      - schema/{p.name}\n" for p in schemas)
+    sql_gen = f"""  - name: {s}-sql          # 内容が変わると、名前が変わる → Job が、作り直される
+    files:
+{sql_files.rstrip()}
+""" if sqls else ""
     return f"""# ArgoCD 用 (生成: release/gen_deploy.py。手で直さない)。サイトごとの値は、sites/<site>/<product> にある。
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
@@ -55,10 +64,7 @@ namespace: {NAMESPACE}
 resources:
 {chr(10).join(res)}
 configMapGenerator:
-  - name: {s}-sql          # 内容が変わると、名前が変わる → Job が、作り直される
-    files:
-{sql_files.rstrip()}
-  - name: {s}-schemas
+{sql_gen}  - name: {s}-schemas
     files:
 {schema_files.rstrip()}
 generatorOptions:
@@ -156,12 +162,24 @@ spec:
     return "\n".join(out) + "\n"
 
 
-def overlay(product, site):
+def overlay(product, site, has_sql=True, sql_text=""):
     s = short(product)
+    if not has_sql:     # スキーマ登録だけのプロダクト: ジョブを投入しないので、サイトごとの値は、要らない
+        return f"""# 生成: release/gen_deploy.py。{site} の {product} は、スキーマ登録だけ (Flink ジョブなし)。サイトごとの値は、ない。
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: {NAMESPACE}
+resources:
+  - ../../../{product}
+"""
     env = dict(SITES[site])
     env.update(COMMON_ENV)
+    bsite_url = site == "bsite" and "${ORDER_EVENTS_REGISTRY_URL}" in sql_text
+    if bsite_url:
+        env["ORDER_EVENTS_REGISTRY_URL"] = BSITE_ORDER_EVENTS_REGISTRY_URL
     lits = "\n".join(f"      - {k}={v}" for k, v in sorted(env.items()))
     note = ("# asite は、自分の Registry を使う (flink_submit.sh が、APICURIO_REGISTRY_URL を補う)。\n" if site == "asite" else
+            "# order-events は、A のミラーから読むので、A の Registry URL (ORDER_EVENTS_REGISTRY_URL) を入れてある。Sandbox を作り直したら、再生成する。\n" if bsite_url else
             "# 注意: order-events / inventory-events を、他サイトから読むには、asite の Registry URL が要る (サイトごとに変わる)。\n"
             "#   ORDER_EVENTS_REGISTRY_URL と INVENTORY_EVENTS_REGISTRY_URL を、下の literals に足すこと (ocpdeploy.sh の ASITE_APICURIO_REGISTRY_URL)。\n")
     return f"""# 生成: release/gen_deploy.py。{site} の値 (ocpdeploy.sh の dataproducts_submit_flink_jobs と、同じ)。
@@ -211,13 +229,13 @@ def generate(product, sites, topics=None, root=ROOT):
     """生成するファイルの {パス: 内容} を返す (書き込まない)"""
     pdir = Path(root) / product
     sqls = sorted((pdir / "flink").glob("*.sql"))
-    if not sqls:
-        raise SystemExit(f"{product}/flink/*.sql が、ありません")
     schemas = sorted((pdir / "schema").glob("*.avsc"))
+    if not sqls and not schemas:
+        raise SystemExit(f"{product}/flink/*.sql も schema/*.avsc も、ありません")
     files = {pdir / "kustomization.yaml": kustomization(product, sqls, schemas, bool(topics) or (pdir / "deploy/topics.yaml").exists()),
              pdir / "deploy/jobs.yaml": jobs(product, sqls)}
     for site in sites:
-        files[Path(root) / f"sites/{site}/{short(product)}/kustomization.yaml"] = overlay(product, site)
+        files[Path(root) / f"sites/{site}/{short(product)}/kustomization.yaml"] = overlay(product, site, bool(sqls), "".join(p.read_text(encoding="utf-8") for p in sqls))
         files[pdir / f"deploy/argocd/application-{site}.yaml"] = application(product, site)
     return files
 

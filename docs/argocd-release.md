@@ -135,3 +135,18 @@ Pipeline のパラメーター `SITE` (例: A クラスターは `asite`)、ま�
 1. `flink/*.sql` の、すべてのジョブに、`SET 'pipeline.name'` を付ける (検査 L)。
 2. `python3 release/gen_deploy.py <product> --sites <site> [--topics <KafkaTopic の YAML>]`
 3. `python3 -m unittest discover -s tests` と、`python3 tests/check_dataproducts.py --strict`
+
+- Flink ジョブが無く、スキーマ (`schema/*.avsc`) だけのプロダクト (`assembly-line-qdca10` / `qdca10pro`) も、足せる。スキーマ登録の Job (wave 1) だけを作り、ジョブの入れ替え (wave 2) と、サイトごとの値の ConfigMap は、作らない。
+- bsite で、SQL が `${ORDER_EVENTS_REGISTRY_URL}` を使うプロダクトには、A の Registry URL を、サイトの値に入れる (order-events は、A のミラーから読むため)。Sandbox を作り直したら、再生成する。
+
+## B サイトの追加 (2026-12-23)
+
+B サイトの 6 プロダクトのうち、`inventory-event` 以外の 5 つに、Application が無かった。足した: `customer-360` / `inventory-analytics` / `assembly-order-work` / `assembly-line-qdca10` / `assembly-line-qdca10pro`。A (1) と C (3) は、揃っていた。
+
+- Application は、どれも**手動 Sync**。作っただけでは、クラスタは変わらず、`OutOfSync` と出る。
+- KafkaTopic (`deploy/topics.yaml`) は、B で動いているトピックの設定を、そのまま写した (`inventory_turnover` は、KafkaTopic が無く、Kafka に直接ある)。
+- **Sync する前に** (上の「初回の移行」と同じ注意):
+  - `customer-360`: 動いているジョブの名前が、自動の名前 (`insert-into_…`) のまま。SQL には名前が付いているので、そのまま Sync すると、二重に動く。先に、古い 2 本を、セーブポイント付きで止める。
+  - `inventory-analytics` は、`earliest-offset` で読む。入れ替えても、セーブポイントから再開するが、Iceberg の履歴が重複しないか、Sync 前に確かめる。
+  - `assembly-order-work` の `dispatch` を、`earliest` で読み直すと、組立が二重になる (README の注意)。
+  - `assembly-line-qdca10(pro)` は、同じ subject `orders-up-event-value` を、2 つの Application が登録する (中身が同じなので、2 回目は何も変わらない)。
