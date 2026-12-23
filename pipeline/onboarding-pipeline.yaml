@@ -5,7 +5,7 @@
 apiVersion: tekton.dev/v1
 kind: Pipeline
 metadata:
-  name: test-dataproduct-onboarding
+  name: validate-dataproduct-onboarding
   namespace: quarkusdroneshop-cicd
   labels:
     app: datamesh-dataproducts
