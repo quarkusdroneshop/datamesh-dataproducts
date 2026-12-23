@@ -326,7 +326,7 @@ def classify_files(files, deploy_products, site=None):
 
 def applications(root, product, site=None):
     short = product.removeprefix("dataproduct-")
-    return sorted(f"dp-{d.parent.parent.name}-{short}" for d in (Path(root) / "sites").glob(f"{site or '*'}/{short}/kustomization.yaml"))
+    return sorted({f"datamesh-{short}" for d in (Path(root) / "sites").glob(f"{site or '*'}/{short}/kustomization.yaml")})   # サイトは、名前に入れない (クラスタが決める)
 
 
 def site_products(root, site):

@@ -3,7 +3,7 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: dp-bsite-inventory-event
+  name: datamesh-inventory-event
   namespace: openshift-gitops
   annotations:
     quarkusdroneshop.io/quality-gate: "none"

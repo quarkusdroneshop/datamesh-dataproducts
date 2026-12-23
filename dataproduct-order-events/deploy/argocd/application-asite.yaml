@@ -3,7 +3,7 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: dp-asite-order-events
+  name: datamesh-order-events
   namespace: openshift-gitops
   annotations:
     quarkusdroneshop.io/quality-gate: "none"

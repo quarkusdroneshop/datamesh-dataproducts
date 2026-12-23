@@ -12,7 +12,7 @@
 
 | 単位 | 中身 |
 |---|---|
-| Application `dp-<site>-<product>` | サイト × プロダクト (A: 1 / B: 6 / C: 3)。手動 Sync。`sites/<site>/<product>` を見る |
+| Application `datamesh-<product>` | サイト × プロダクト (A: 1 / B: 6 / C: 3)。手動 Sync。`sites/<site>/<product>` を見る |
 | Application `dp-common` (サイトごとに 1 つ) | `release/base`。リリース用スクリプトの ConfigMap `dp-release-scripts` |
 | `<product>/kustomization.yaml` | SQL とスキーマの ConfigMap (内容のハッシュ付きの名前) と、Job |
 | `sites/<site>/<product>/` | サイトごとの値 (トピック名など)。base の外に置く (中に置くと kustomize が循環と判断する) |
@@ -108,7 +108,7 @@ Pipeline のパラメーター `SITE` (例: A クラスターは `asite`)、ま�
 |---|---|
 | リリースの判定 | `sites/<SITE>/<プロダクト>/kustomization.yaml` があるプロダクトだけ (比べる版にあったものも含む)。ほかのサイトだけのプロダクトは、`other_site_products` に載せるだけで、判定 (`release-decision`、`hold`、`auto_sync`) に入れない |
 | 変更ファイル | `sites/<別のサイト>/…` の変更は、無視する。`release/` の変更は、そのサイトに配備するプロダクトだけに影響する |
-| Application | `dp-<SITE>-<プロダクト>` だけ (`auto_sync` と `hold`)。反映の Task は、変えていない |
+| Application | `datamesh-<プロダクト>` だけ (`auto_sync` と `hold`)。反映の Task は、変えていない |
 | **検査 (エラーと警告)** | 全プロダクトに行う (レポートも全体)。ただし、**Pipeline を止める条件**は、(a) そのサイトのプロダクトのエラー、(b) プロダクトに分けられないエラー (`topics`、`iceberg/`、`git`、`release/`、`sites/`、複製など。共通) だけ。別のサイトのプロダクトのエラーは、件数を表示して、止めない |
 
 - 判定できないものは、止める側に倒す (共通として扱う)。

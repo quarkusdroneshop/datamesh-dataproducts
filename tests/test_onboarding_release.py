@@ -41,7 +41,7 @@ class T(unittest.TestCase):
 
     def test_application_is_pinned_and_in_restricted_project(self):
         d = R.desired_application(A, O["repo_url"], "openshift-gitops", "quarkusdroneshop-demo")
-        self.assertEqual(d["metadata"]["name"], "dp-bsite-demo-x"); self.assertEqual(d["spec"]["project"], "dataproducts")
+        self.assertEqual(d["metadata"]["name"], "datamesh-demo-x"); self.assertEqual(d["spec"]["project"], "dataproducts")
         self.assertEqual(d["spec"]["source"]["targetRevision"], SHA); self.assertEqual(d["spec"]["source"]["path"], "sites/bsite/demo-x")
         self.assertNotIn("automated", d["spec"]["syncPolicy"])
         self.assertEqual(d["spec"]["destination"]["namespace"], "quarkusdroneshop-demo")
@@ -57,12 +57,12 @@ class T(unittest.TestCase):
         self.assertEqual([x[0] for x in k.calls], ["create", "patch"]); self.assertEqual(c.reports[0][:2], (A["id"], "synced"))
 
     def test_existing_foreign_application_is_not_overwritten(self):
-        k = FakeKube(existing={"dp-bsite-demo-x": {"metadata": {"labels": {}}}}); c = FakeConsole([A])
+        k = FakeKube(existing={"datamesh-demo-x": {"metadata": {"labels": {}}}}); c = FakeConsole([A])
         self.assertEqual(R.run(O, c, k, lambda *a: None), 1)
         self.assertEqual(k.calls, []); self.assertEqual(c.reports[0][1], "blocked")
 
     def test_same_request_updates_its_own_application(self):
-        k = FakeKube(existing={"dp-bsite-demo-x": {"metadata": {"labels": {R.LABEL: A["id"]}}}}, final=OK); c = FakeConsole([A])
+        k = FakeKube(existing={"datamesh-demo-x": {"metadata": {"labels": {R.LABEL: A["id"]}}}}, final=OK); c = FakeConsole([A])
         self.assertEqual(R.run(O, c, k, lambda *a: None), 0)
         self.assertEqual([x[0] for x in k.calls], ["patch", "patch"])
 
@@ -103,14 +103,14 @@ class TestAdoptMain(unittest.TestCase):
         self.git("add", "-A"); self.git("commit", "-qm", "product"); self.commit = self.git("rev-parse", "HEAD"); self.git("checkout", "-q", "main")
         self.o = dict(O, repo_url=str(self.repo))
         app = R.desired_application(dict(A, commit=self.commit), self.o["repo_url"], "openshift-gitops", "quarkusdroneshop-demo")
-        self.kube = FakeKube(existing={"dp-bsite-demo-x": app}); self.console = FakeConsole([])
+        self.kube = FakeKube(existing={"datamesh-demo-x": app}); self.console = FakeConsole([])
     def tearDown(self): self.d.cleanup()
 
     def adopt(self, dry=False):
         w = tempfile.mkdtemp(); logs = []
         R.adopt_main(dict(self.o, dry_run=dry), self.console, self.kube, logs.append, w); return "\n".join(logs)
 
-    def rev(self): return self.kube.apps["dp-bsite-demo-x"]["spec"]["source"]["targetRevision"]
+    def rev(self): return self.kube.apps["datamesh-demo-x"]["spec"]["source"]["targetRevision"]
 
     def test_not_merged_stays_pinned(self):
         self.assertIn("まだ main に取り込まれていません", self.adopt()); self.assertEqual(self.rev(), self.commit); self.assertEqual(self.kube.calls, [])
@@ -134,7 +134,7 @@ class TestAdoptMain(unittest.TestCase):
         self.assertIn("内容が、承認したものと違います", self.adopt()); self.assertEqual(self.kube.calls, []); self.assertEqual(self.rev(), self.commit)
 
     def test_application_already_on_main_is_ignored(self):
-        self.kube.apps["dp-bsite-demo-x"]["spec"]["source"]["targetRevision"] = "main"
+        self.kube.apps["datamesh-demo-x"]["spec"]["source"]["targetRevision"] = "main"
         self.assertEqual(self.adopt(), ""); self.assertEqual(self.kube.calls, [])
 
 

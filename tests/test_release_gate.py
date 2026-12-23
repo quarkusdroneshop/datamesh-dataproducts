@@ -212,7 +212,7 @@ class TestEvaluate(Base):
         self.edit_root("sites/asite/order-events/kustomization.yaml", "ORDERS_IN_TOPIC=orders-in", "ORDERS_IN_TOPIC=orders-in2")
         r = self.gate()
         self.assertEqual(self.level(r, "dataproduct-order-events"), "manual")
-        self.assertEqual(r["hold"], ["dp-asite-order-events"])
+        self.assertEqual(r["hold"], ["datamesh-order-events"])
 
     def test_release_scripts_change_holds_every_deployed_product(self):
         # ArgoCD 化していないプロダクトを、作る (今のリポジトリは、全プロダクトが ArgoCD 化済みなので、customer-360 の配備物を消す)
@@ -263,13 +263,13 @@ class TestEvaluate(Base):
         self.assertEqual(a["hold"], [])
         b = self.site_gate("bsite")
         self.assertEqual(self.level(b, "dataproduct-order-events"), "manual")
-        self.assertEqual(b["hold"], ["dp-bsite-order-events"])
-        self.assertEqual(self.gate()["hold"], ["dp-asite-order-events", "dp-bsite-order-events"], "サイトを指定しないと、B だけの変更でも、A の Application まで止まる (今までの動き)")
+        self.assertEqual(b["hold"], ["datamesh-order-events"])
+        self.assertEqual(self.gate()["hold"], ["datamesh-order-events"], "サイトを指定しないと、B だけの変更でも、A のプロダクトまで止まる (今までの動き)。名前は、サイトが違っても同じ")
 
     def test_site_applications_only_that_site(self):
         self.add_bsite()
         self.edit_root("dataproduct-order-events/flink/orders-events-job.sql", "SET 'pipeline.name'", "-- c\nSET 'pipeline.name'")
-        self.assertEqual(self.site_gate("asite")["products"]["dataproduct-order-events"]["applications"], ["dp-asite-order-events"])
+        self.assertEqual(self.site_gate("asite")["products"]["dataproduct-order-events"]["applications"], ["datamesh-order-events"])
 
     def test_blocks_site_rules(self):
         keep = {"dataproduct-order-events"}

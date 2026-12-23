@@ -3,7 +3,7 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: dp-bsite-customer-360
+  name: datamesh-customer-360
   namespace: openshift-gitops
   annotations:
     quarkusdroneshop.io/quality-gate: "none"

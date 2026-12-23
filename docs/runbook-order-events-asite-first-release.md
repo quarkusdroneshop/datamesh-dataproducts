@@ -1,7 +1,7 @@
 # 手順書: A サイト order-events の初回リリース (ArgoCD) と Flink JobManager のメモリ増設
 
 状態: **実施済み** (2026-12-21 〜 22)。実施の記録は、手順 10。
-対象: A サイト (`quarkusdroneshop-demo`)、FlinkDeployment `dataproducts-flink`、Application `dp-asite-order-events` (手動 Sync、OutOfSync のまま)。
+対象: A サイト (`quarkusdroneshop-demo`)、FlinkDeployment `dataproducts-flink`、Application `datamesh-order-events` (手動 Sync、OutOfSync のまま)。
 
 ## 0. 背景 (2026-12-21 時点の調査結果)
 
@@ -31,7 +31,7 @@
 | 2 | チェックポイントが、直近 2 分以内に完了している | `…/jobs/<id>/checkpoints` | `latest.completed` が新しい |
 | 3 | 古いジョブの Kafka の `group.id` | Flink の画面で、各ジョブのソースの設定を見る | 履歴用が `order-events-flink-iceberg` か (手順 4 の前提) |
 | 4 | Trino に書き込む権限がある | `trino … --execute "CREATE TABLE iceberg.dataproducts.tmp_probe (x int)"` のあと、`DROP TABLE` | 作れて、消せる (無ければ、手順 5 の方法を変える) |
-| 5 | ArgoCD の Application の差分 | `dp-asite-order-events` の差分を、画面で見る | 想定した差分だけ |
+| 5 | ArgoCD の Application の差分 | `datamesh-order-events` の差分を、画面で見る | 想定した差分だけ |
 | 6 | 変更の時間帯に、注文が少ない | Console の画面 | (取りこぼしの影響を、小さくする) |
 
 ## 3. JobManager のメモリを 2 GiB に上げる
@@ -72,7 +72,7 @@
    - 履歴のジョブだけは、案 B にしないこと。
 5. SQL を直して、コミットする (**初回だけ**。次のリリースで、`earliest-offset` に戻すかは、別に決める)。
 6. 検査の Pipeline (`test-datamesh-dataproducts`) を、`RELEASE_DRY_RUN=true` で実行する (承認が要る)。判定は `manual` になるはず。
-7. ArgoCD の画面で、差分と影響を確認して、`dp-asite-order-events` を **Sync** する (承認が要る)。
+7. ArgoCD の画面で、差分と影響を確認して、`datamesh-order-events` を **Sync** する (承認が要る)。
 8. 確認: 新しい 4 本が `RUNNING`、チェックポイントが完了する、`order_events_history` の行数の増え方が、通常どおり。
 
 戻し方:
@@ -125,7 +125,7 @@ WHERE rn = 1;
 | Flink の 4 本 | `RUNNING`。チェックポイントが、60 秒ごとに完了 |
 | JobManager | 使用量が、上限の 75% 以下。再起動が増えない |
 | `order_events_history` | 重複なし (`count(*) = count(DISTINCT event_id)`)。新しい行が追記される |
-| ArgoCD | `dp-asite-order-events` が `Synced / Healthy` |
+| ArgoCD | `datamesh-order-events` が `Synced / Healthy` |
 | 集計の数字 | `ORDER_PLACED` の行数が、約 307 → 156 (重複除去後) に下がる。これは、正しい数字 |
 | Console / Developer Hub | 影響を受ける側 (Real-time Sales Trends、Inventory Analytics など) に、異常がない |
 
@@ -183,7 +183,7 @@ A で、ドライランを実行した (`test-datamesh-dataproducts-site-dry-r8l
 | 項目 | 結果 |
 |---|---|
 | 検査 (`--strict`) | エラー 0 件、警告 0 件 |
-| 判定 | **`auto`** (自動 Sync 1 件、人が判断 0 件)。対象は `dp-asite-order-events` |
+| 判定 | **`auto`** (自動 Sync 1 件、人が判断 0 件)。対象は `datamesh-order-events` |
 | 実行したこと | なし (ドライラン。`oc patch` を表示しただけ) |
 
 **判定が `auto` になる理由:** `BASE` との差が、`flink/` の SQL の読み始めの変更だけで、ゲートの区分では「ジョブの中身だけの変更」に当たる。B のときは、配備の定義 (Job、KafkaTopic) が新しく入ったので、`manual` だった。
@@ -214,7 +214,7 @@ A で、ドライランを実行した (`test-datamesh-dataproducts-site-dry-r8l
 | 01:19 | 3 本を止める: Iceberg の 2 本はセーブポイント付き、Kafka の 1 本は cancel | RUNNING 0 本。セーブポイントのパスを記録 |
 | 01:2x | Trino: 重複除去の表を作り、検証 (683 行 → 345 行、種類 345、注文 150、期間は同じ) | 一致 |
 | 〃 | 元の表を `_backup` に改名、重複除去した表を `order_events_history` に | history 345 / backup 683 |
-| 01:25 | ArgoCD で `dp-asite-order-events` を手動 Sync | Synced / Healthy。新しい 2 本が RUNNING (チェックポイント 10 秒、失敗 0) |
+| 01:25 | ArgoCD で `datamesh-order-events` を手動 Sync | Synced / Healthy。新しい 2 本が RUNNING (チェックポイント 10 秒、失敗 0) |
 | 〃 | 注文のあとの確認 | history 347 / 347、current 151 / 151、トピックの新しいイベントは、1 回ずつ |
 
 窓の間 (約 6 分) は、トピックと Iceberg の新しいイベントが止まった。注文は、入力のトピックに、たまって、追いついた。

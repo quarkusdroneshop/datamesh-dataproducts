@@ -27,7 +27,7 @@ Developer Hub ─(1)依頼→ Console ─(2)全ファイルをコミット→ �
                                                                     │
    サイト (A/B/C) の release パイプライン ──(5) 承認の一覧を取得 (サイト別)
         ├ (6) 承認のコミットを、もう一度検査 (改ざん・ずれの防止)
-        ├ (7) Application dp-<site>-<名前> を、そのコミットに固定して Sync
+        ├ (7) Application datamesh-<名前> を、そのコミットに固定して Sync
         └ (8) 結果 (Synced / Healthy / 失敗) を Console に報告
 ```
 

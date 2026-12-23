@@ -98,7 +98,7 @@ def validate(a, site):
         if not re.match(r"^[A-Za-z0-9._-]{1,200}$", a.get(k, "") or ""): raise Stop("blocked", "%s が不正です" % k)
 
 
-def app_name(site, name): return "dp-%s-%s" % (SITE_DIR[site], name)
+def app_name(site, name): return "datamesh-%s" % name      # サイトは、クラスタが決める (名前に入れない)
 
 
 def desired_application(a, repo_url, argocd_ns, dest_ns):

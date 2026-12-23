@@ -204,7 +204,7 @@ def application(product, site):
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: dp-{site}-{s}
+  name: datamesh-{s}
   namespace: openshift-gitops
   annotations:
     quarkusdroneshop.io/quality-gate: "none"

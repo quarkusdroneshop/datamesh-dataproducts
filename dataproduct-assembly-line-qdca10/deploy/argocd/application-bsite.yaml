@@ -3,7 +3,7 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: dp-bsite-assembly-line-qdca10
+  name: datamesh-assembly-line-qdca10
   namespace: openshift-gitops
   annotations:
     quarkusdroneshop.io/quality-gate: "none"

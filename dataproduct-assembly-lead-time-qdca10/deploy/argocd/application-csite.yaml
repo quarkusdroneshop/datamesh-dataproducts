@@ -3,7 +3,7 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: dp-csite-assembly-lead-time-qdca10
+  name: datamesh-assembly-lead-time-qdca10
   namespace: openshift-gitops
   annotations:
     quarkusdroneshop.io/quality-gate: "none"
