@@ -67,7 +67,7 @@ dataproducts/
 ## ガバナンス・カタログ連携
 
 - 各データプロダクトのスキーマ・オーナー・SLA・品質ルールは OpenMetadata(`openmetadata-export`)に登録し、RHDH の `rhdh-plugin-data-catalog` から検索可能にする。
-- 新規トピック作成は `rhdh-plugin-kafka-topic-request` の申請フローを経由し、ドメイン間で無断にトピックを作成しない。
+- 新規トピック作成は `datamesh-ai-agent-platform/frontend/developer-hub-plugin` (Developer Hub の「Kafka トピック作成依頼」) の申請フローを経由し、ドメイン間で無断にトピックを作成しない。
 - スキーマ変更承認は将来的に `datamesh-ai-agent-platform/agent/governance-agent` と連携させる想定。
 
 ## 認証・認可
