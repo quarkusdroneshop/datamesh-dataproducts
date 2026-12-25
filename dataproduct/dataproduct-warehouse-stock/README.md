@@ -4,7 +4,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| ドメイン | 製造 |
+| ドメイン | Manufacturing |
 | 発行するアプリ | `quarkusdroneshop-factory` |
 | トピック | `dataproduct-warehouse-stock` |
 | キー | `slot` |

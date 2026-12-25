@@ -4,7 +4,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| ドメイン | 生産管理 |
+| ドメイン | ProductionControl |
 | 発行するアプリ | `quarkusdroneshop-inventory` |
 | トピック | `dataproduct-parts-stock` |
 | キー | `partId` |
