@@ -15,7 +15,10 @@ SELECT
     loyalty_member_id,
     placed_at,
     last_updated_at,
-    assembly_line
+    assembly_line,
+    promised_due_at,
+    delivery_option,
+    catalog_version
 FROM iceberg.dataproducts.order_events_current;
 
 CREATE OR REPLACE VIEW dataproducts.order_events.order_events_history AS
@@ -34,5 +37,9 @@ SELECT
     line_item_status,
     assembly_line,
     source_domain,
-    source_topic
+    source_topic,
+    promised_due_at,
+    delivery_option,
+    catalog_version,
+    part_ids
 FROM iceberg.dataproducts.order_events_history;

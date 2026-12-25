@@ -8,6 +8,7 @@
 -- 注: 現状の生トピックに「組立中」を示すイベントは無い (orders-up 到達 = 完了)。
 -- そのため workStatus は REQUESTED → FULFILLED / OUT_OF_STOCK の遷移になり、IN_PROGRESS は将来用 (現状は出力されない)。
 
+-- 会員番号とお客様の名前は仮名にする (order-events と同じ計算。秘密の値は全サイトで同じ)。
 SET 'execution.checkpointing.interval' = '10s';
 SET 'execution.checkpointing.mode' = 'EXACTLY_ONCE';
 
@@ -139,7 +140,8 @@ SELECT
          WHEN s.quantity < 5 THEN 'LOW'
          ELSE 'IN_STOCK' END,
     w.requestedAt, w.updatedAt,
-    w.loyaltyMemberId, w.price,
+    CASE WHEN w.loyaltyMemberId IS NULL OR w.loyaltyMemberId = '' THEN w.loyaltyMemberId ELSE CONCAT('anon-', SUBSTRING(SHA256(CONCAT('${PSEUDONYM_SECRET}', LOWER(w.loyaltyMemberId))), 1, 16)) END,
+    w.price,
     CAST(t.orderTotal AS DECIMAL(12,2)), t.orderItemCount
 FROM (
     SELECT

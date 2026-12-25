@@ -81,6 +81,13 @@ def _parse(s, i, dialect):
             if i < len(s) and s[i] == ",":
                 i += 1
         return ("ROW", tuple(fields)), i
+    if word == "ARRAY" and j < len(s) and s[j] == "(":     # Trino の書き方: ARRAY(VARCHAR)
+        t, i = _parse(s, j + 1, dialect)
+        while i < len(s) and s[i].isspace():
+            i += 1
+        if i >= len(s) or s[i] != ")":
+            raise ValueError("ARRAY が閉じていません")
+        return ("ARRAY", t), i + 1
     if word == "ARRAY" and j < len(s) and s[j] == "<":
         t, i = _parse(s, j + 1, dialect)
         i = _ws(s, i)

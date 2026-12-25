@@ -52,6 +52,7 @@ spec:
             - {name: SQL_OUT, value: /work/job.sql}
             - {name: FLINK_REST, value: "http://dataproducts-flink-rest:8081"}
             - {name: MODE, value: savepoint}      # cancel にすると、状態を引き継がず、止めるだけ
+            - {name: PSEUDONYM_SECRET, valueFrom: {secretKeyRef: {name: dataproducts-pseudonym, key: secret}}}
           volumeMounts:
             - {name: scripts, mountPath: /scripts}
             - {name: sql, mountPath: /sql}
@@ -69,6 +70,7 @@ spec:
             - {name: AWS_SECRET_ACCESS_KEY, valueFrom: {secretKeyRef: {name: dataproducts-minio-auth, key: rootPassword, optional: true}}}
             - {name: AWS_REGION, value: us-east-1}
             - {name: SQL_OUT, value: /work/job.sql}
+            - {name: PSEUDONYM_SECRET, valueFrom: {secretKeyRef: {name: dataproducts-pseudonym, key: secret}}}
           volumeMounts:
             - {name: scripts, mountPath: /scripts}
             - {name: work, mountPath: /work}
@@ -103,6 +105,7 @@ spec:
             - {name: SQL_OUT, value: /work/job.sql}
             - {name: FLINK_REST, value: "http://dataproducts-flink-rest:8081"}
             - {name: MODE, value: savepoint}      # cancel にすると、状態を引き継がず、止めるだけ
+            - {name: PSEUDONYM_SECRET, valueFrom: {secretKeyRef: {name: dataproducts-pseudonym, key: secret}}}
           volumeMounts:
             - {name: scripts, mountPath: /scripts}
             - {name: sql, mountPath: /sql}
@@ -120,6 +123,7 @@ spec:
             - {name: AWS_SECRET_ACCESS_KEY, valueFrom: {secretKeyRef: {name: dataproducts-minio-auth, key: rootPassword, optional: true}}}
             - {name: AWS_REGION, value: us-east-1}
             - {name: SQL_OUT, value: /work/job.sql}
+            - {name: PSEUDONYM_SECRET, valueFrom: {secretKeyRef: {name: dataproducts-pseudonym, key: secret}}}
           volumeMounts:
             - {name: scripts, mountPath: /scripts}
             - {name: work, mountPath: /work}

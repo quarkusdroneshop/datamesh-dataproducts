@@ -11,6 +11,7 @@
 --   QDCA に流れ直し、組立が二重になる。このジョブを入れ替えるときは、古いジョブを取り消してから投入すること。
 --   (グループ assembly-order-work-flink に確定したオフセットが無いときだけ、auto.offset.reset=earliest で先頭から読む)
 
+-- 会員番号とお客様の名前は仮名にする (order-events と同じ計算。秘密の値は全サイトで同じ)。
 SET 'execution.checkpointing.interval' = '10s';
 SET 'execution.checkpointing.mode' = 'EXACTLY_ONCE';
 
@@ -97,9 +98,9 @@ SELECT
     event_time,
     orderSource,
     location,
-    loyaltyMemberId,
+    CASE WHEN loyaltyMemberId IS NULL OR loyaltyMemberId = '' THEN loyaltyMemberId ELSE CONCAT('anon-', SUBSTRING(SHA256(CONCAT('${PSEUDONYM_SECRET}', LOWER(loyaltyMemberId))), 1, 16)) END,
     'PLACED',
-    ROW(itemId, item, name, price, 'PLACED', assemblyLine, CAST(NULL AS STRING)),
+    ROW(itemId, item, CASE WHEN name IS NULL OR name = '' THEN name ELSE CONCAT('anon-', SUBSTRING(SHA256(CONCAT('${PSEUDONYM_SECRET}', name)), 1, 16)) END, price, 'PLACED', assemblyLine, CAST(NULL AS STRING)),
     'assembly-order-work',
     'orders-in'
 FROM work_requests

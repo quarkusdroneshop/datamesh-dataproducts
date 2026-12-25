@@ -319,7 +319,7 @@ SELECT
     o.event_time                                        AS eventTimestamp,
     o.orderSource                                       AS orderSource,
     o.location                                          AS location,
-    CASE WHEN o.loyaltyMemberId IS NULL OR o.loyaltyMemberId = '' THEN o.loyaltyMemberId ELSE CONCAT('anon-', SUBSTRING(SHA256(CONCAT('${PSEUDONYM_SECRET}', o.loyaltyMemberId)), 1, 16)) END AS loyaltyMemberId,
+    CASE WHEN o.loyaltyMemberId IS NULL OR o.loyaltyMemberId = '' THEN o.loyaltyMemberId ELSE CONCAT('anon-', SUBSTRING(SHA256(CONCAT('${PSEUDONYM_SECRET}', LOWER(o.loyaltyMemberId))), 1, 16)) END AS loyaltyMemberId,
     'PLACED'                                             AS orderStatus,
     ROW(t.itemId, t.item, CASE WHEN t.name IS NULL OR t.name = '' THEN t.name ELSE CONCAT('anon-', SUBSTRING(SHA256(CONCAT('${PSEUDONYM_SECRET}', t.name)), 1, 16)) END, t.price, 'PLACED', 'QDCA10', CAST(NULL AS STRING)) AS lineItem,
     'counter'                                           AS sourceDomain,
@@ -336,7 +336,7 @@ SELECT
     o.event_time                                        AS eventTimestamp,
     o.orderSource                                       AS orderSource,
     o.location                                          AS location,
-    CASE WHEN o.loyaltyMemberId IS NULL OR o.loyaltyMemberId = '' THEN o.loyaltyMemberId ELSE CONCAT('anon-', SUBSTRING(SHA256(CONCAT('${PSEUDONYM_SECRET}', o.loyaltyMemberId)), 1, 16)) END AS loyaltyMemberId,
+    CASE WHEN o.loyaltyMemberId IS NULL OR o.loyaltyMemberId = '' THEN o.loyaltyMemberId ELSE CONCAT('anon-', SUBSTRING(SHA256(CONCAT('${PSEUDONYM_SECRET}', LOWER(o.loyaltyMemberId))), 1, 16)) END AS loyaltyMemberId,
     'PLACED'                                             AS orderStatus,
     ROW(t.itemId, t.item, CASE WHEN t.name IS NULL OR t.name = '' THEN t.name ELSE CONCAT('anon-', SUBSTRING(SHA256(CONCAT('${PSEUDONYM_SECRET}', t.name)), 1, 16)) END, t.price, 'PLACED', 'QDCA10PRO', CAST(NULL AS STRING)) AS lineItem,
     'counter'                                           AS sourceDomain,
@@ -365,12 +365,13 @@ SELECT
     u.event_time                                        AS eventTimestamp,
     oi.orderSource                                      AS orderSource,
     oi.location                                         AS location,
-    CASE WHEN oi.loyaltyMemberId IS NULL OR oi.loyaltyMemberId = '' THEN oi.loyaltyMemberId ELSE CONCAT('anon-', SUBSTRING(SHA256(CONCAT('${PSEUDONYM_SECRET}', oi.loyaltyMemberId)), 1, 16)) END AS loyaltyMemberId,
+    CASE WHEN oi.loyaltyMemberId IS NULL OR oi.loyaltyMemberId = '' THEN oi.loyaltyMemberId ELSE CONCAT('anon-', SUBSTRING(SHA256(CONCAT('${PSEUDONYM_SECRET}', LOWER(oi.loyaltyMemberId))), 1, 16)) END AS loyaltyMemberId,
     'FULFILLED'                                         AS orderStatus,
     ROW(
         u.lineItemId,
         u.item,
-        CASE WHEN u.name IS NULL OR u.name = '' THEN u.name ELSE CONCAT('anon-', SUBSTRING(SHA256(CONCAT('${PSEUDONYM_SECRET}', u.name)), 1, 16)) END,
+        -- 名前は orders-in から取る。orders-up の名前は、振り分けで仮名になっていることがある
+        CASE WHEN COALESCE(oi.qdca10LineItems[1].name, oi.qdca10proLineItems[1].name) IS NULL OR COALESCE(oi.qdca10LineItems[1].name, oi.qdca10proLineItems[1].name) = '' THEN COALESCE(oi.qdca10LineItems[1].name, oi.qdca10proLineItems[1].name) ELSE CONCAT('anon-', SUBSTRING(SHA256(CONCAT('${PSEUDONYM_SECRET}', COALESCE(oi.qdca10LineItems[1].name, oi.qdca10proLineItems[1].name))), 1, 16)) END,
         CAST(NULL AS DECIMAL(10,2)),
         'FULFILLED',
         CASE
@@ -466,7 +467,11 @@ CREATE TABLE order_events_src_for_iceberg (
         madeBy STRING
     >,
     sourceDomain    STRING,
-    sourceTopic     STRING
+    sourceTopic     STRING,
+    promisedDueAt   BIGINT,
+    deliveryOption  STRING,
+    catalogVersion  BIGINT,
+    partIds         ARRAY<STRING>
 ) WITH (
     'connector' = 'kafka',
     'topic' = 'dataproduct-order-events',
@@ -496,6 +501,9 @@ CREATE TABLE order_events_current_sink (
     placed_at         TIMESTAMP(6),
     last_updated_at   TIMESTAMP(6),
     assembly_line     STRING,
+    promised_due_at   BIGINT,
+    delivery_option   STRING,
+    catalog_version   BIGINT,
     PRIMARY KEY (order_id, location) NOT ENFORCED
 ) WITH (
     'connector' = 'iceberg',
@@ -529,7 +537,11 @@ SELECT
     lineItem.lineItemStatus  AS line_item_status,
     lineItem.assemblyLine    AS assembly_line,
     sourceDomain             AS source_domain,
-    sourceTopic              AS source_topic
+    sourceTopic              AS source_topic,
+    promisedDueAt            AS promised_due_at,
+    deliveryOption           AS delivery_option,
+    catalogVersion           AS catalog_version,
+    partIds                  AS part_ids
 FROM order_events_src_for_iceberg;
 
 -- 注文単位の最新状態。ORDER_CANCELLED は location を持たないため、
@@ -545,7 +557,10 @@ SELECT
     MAX(loyaltyMemberId)                                                     AS loyalty_member_id,
     CAST(MIN(CASE WHEN eventType = 'ORDER_PLACED' THEN eventTimestamp END) AS TIMESTAMP(6)) AS placed_at,
     CAST(MAX(eventTimestamp) AS TIMESTAMP(6))                                AS last_updated_at,
-    MAX(lineItem.assemblyLine)                                               AS assembly_line
+    MAX(lineItem.assemblyLine)                                               AS assembly_line,
+    MAX(promisedDueAt)                                                       AS promised_due_at,
+    MAX(deliveryOption)                                                      AS delivery_option,
+    MAX(catalogVersion)                                                      AS catalog_version
 FROM order_events_src_for_iceberg
 WHERE orderId IS NOT NULL
 GROUP BY orderId;

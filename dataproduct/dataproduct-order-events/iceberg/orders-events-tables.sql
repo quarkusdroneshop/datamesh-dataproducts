@@ -20,7 +20,11 @@ CREATE TABLE IF NOT EXISTS iceberg.dataproducts.order_events_history (
     line_item_status  VARCHAR,
     assembly_line     VARCHAR,
     source_domain     VARCHAR,
-    source_topic      VARCHAR
+    source_topic      VARCHAR,
+    promised_due_at   BIGINT,
+    delivery_option   VARCHAR,
+    catalog_version   BIGINT,
+    part_ids          ARRAY(VARCHAR)
 )
 WITH (
     format = 'PARQUET',
@@ -38,9 +42,21 @@ CREATE TABLE IF NOT EXISTS iceberg.dataproducts.order_events_current (
     loyalty_member_id VARCHAR,
     placed_at         TIMESTAMP(3),
     last_updated_at   TIMESTAMP(3),
-    assembly_line     VARCHAR
+    assembly_line     VARCHAR,
+    promised_due_at   BIGINT,
+    delivery_option   VARCHAR,
+    catalog_version   BIGINT
 )
 WITH (
     format = 'PARQUET',
     partitioning = ARRAY['location']
 );
+
+-- すでに表があるサイト向け (2026-12-25 に追加した列)。ジョブを入れ替える前に実行する。
+ALTER TABLE iceberg.dataproducts.order_events_history ADD COLUMN IF NOT EXISTS promised_due_at BIGINT;
+ALTER TABLE iceberg.dataproducts.order_events_history ADD COLUMN IF NOT EXISTS delivery_option VARCHAR;
+ALTER TABLE iceberg.dataproducts.order_events_history ADD COLUMN IF NOT EXISTS catalog_version BIGINT;
+ALTER TABLE iceberg.dataproducts.order_events_history ADD COLUMN IF NOT EXISTS part_ids ARRAY(VARCHAR);
+ALTER TABLE iceberg.dataproducts.order_events_current ADD COLUMN IF NOT EXISTS promised_due_at BIGINT;
+ALTER TABLE iceberg.dataproducts.order_events_current ADD COLUMN IF NOT EXISTS delivery_option VARCHAR;
+ALTER TABLE iceberg.dataproducts.order_events_current ADD COLUMN IF NOT EXISTS catalog_version BIGINT;
