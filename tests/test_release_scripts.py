@@ -179,7 +179,7 @@ class TestRegisterSchemas(unittest.TestCase):
         def h(method, path, body, headers):
             if path == "/token":
                 return 200, {"access_token": "tok"}
-            m = re.match(r"/apis/ccompat/v6/subjects/([\w.-]+)/versions", path)
+            m = re.match(r"/apis/ccompat/v7/subjects/([\w.-]+)/versions", path)
             if m:
                 seen[m.group(1)] = headers.get("Authorization")
                 s = status_for(m.group(1))

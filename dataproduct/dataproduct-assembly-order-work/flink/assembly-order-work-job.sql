@@ -69,7 +69,7 @@ CREATE TABLE assembly_dispatch (
     'key.format' = 'raw',
     'key.fields' = 'orderId',
     'value.format' = 'avro-confluent',
-    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v6',
+    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v7',
     'value.avro-confluent.subject' = 'assembly-dispatch-value',
     'sink.delivery-guarantee' = 'exactly-once',
     'sink.transactional-id-prefix' = 'assembly-dispatch-sink-v1',

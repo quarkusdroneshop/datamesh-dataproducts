@@ -33,7 +33,7 @@ CREATE TABLE order_events_src (
     -- schema-id は各サイトの Registry 間で共有されないため、デシリアライズには
     -- 実際にシリアライズした asite の Registry URL を使う必要がある
     -- (ミラー先サイト自身の Registry を使うと schema-id の意味が変わり壊れる)。
-    'value.avro-confluent.url' = '${ORDER_EVENTS_REGISTRY_URL}/apis/ccompat/v6',
+    'value.avro-confluent.url' = '${ORDER_EVENTS_REGISTRY_URL}/apis/ccompat/v7',
     'value.avro-confluent.subject' = 'order-events-value'
 );
 
@@ -50,7 +50,7 @@ CREATE TABLE qdca10pro_lead_time (
     'topic' = 'dataproduct-assembly-lead-time-qdca10pro',
     'properties.bootstrap.servers' = '${KAFKA_BOOTSTRAP_URLS}',
     'value.format' = 'avro-confluent',
-    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v6',
+    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v7',
     'value.avro-confluent.subject' = 'qdca10pro-lead-time-value'
 );
 

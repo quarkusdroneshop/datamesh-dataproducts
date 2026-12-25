@@ -165,7 +165,7 @@ CREATE TABLE order_events_from_orders_in_qdca10 (
     'key.format' = 'raw',
     'key.fields' = 'orderId',
     'value.format' = 'avro-confluent',
-    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v6',
+    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v7',
     'value.avro-confluent.subject' = 'order-events-value',
     'sink.delivery-guarantee' = 'exactly-once',
     'sink.transactional-id-prefix' = 'order-events-sink-orders-in-qdca10-v3',
@@ -210,7 +210,7 @@ CREATE TABLE order_events_from_orders_in_qdca10pro (
     'key.format' = 'raw',
     'key.fields' = 'orderId',
     'value.format' = 'avro-confluent',
-    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v6',
+    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v7',
     'value.avro-confluent.subject' = 'order-events-value',
     'sink.delivery-guarantee' = 'exactly-once',
     'sink.transactional-id-prefix' = 'order-events-sink-orders-in-qdca10pro-v3',
@@ -248,7 +248,7 @@ CREATE TABLE order_events_from_orders_up (
     'key.format' = 'raw',
     'key.fields' = 'orderId',
     'value.format' = 'avro-confluent',
-    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v6',
+    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v7',
     'value.avro-confluent.subject' = 'order-events-value',
     'sink.delivery-guarantee' = 'exactly-once',
     'sink.transactional-id-prefix' = 'order-events-sink-orders-up-v3',
@@ -286,7 +286,7 @@ CREATE TABLE order_events_from_eighty_six (
     'key.format' = 'raw',
     'key.fields' = 'orderId',
     'value.format' = 'avro-confluent',
-    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v6',
+    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v7',
     'value.avro-confluent.subject' = 'order-events-value',
     'sink.delivery-guarantee' = 'exactly-once',
     -- 2026-07-21: 過去の度重なる再デプロイで蓄積した Kafka 側の transactional
@@ -483,7 +483,7 @@ CREATE TABLE order_events_src_for_iceberg (
     'scan.startup.mode' = 'group-offsets',
     'properties.auto.offset.reset' = 'earliest',
     'value.format' = 'avro-confluent',
-    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v6',
+    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v7',
     'value.avro-confluent.subject' = 'order-events-value'
 );
 

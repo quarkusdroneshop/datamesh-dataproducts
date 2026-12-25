@@ -55,7 +55,7 @@ CREATE TABLE order_events_src (
     -- schema-id は各サイトの Registry 間で共有されないため、デシリアライズには
     -- 実際にシリアライズした asite の Registry URL を使う必要がある
     -- (ミラー先サイト自身の Registry を使うと schema-id の意味が変わり壊れる)。
-    'value.avro-confluent.url' = '${ORDER_EVENTS_REGISTRY_URL}/apis/ccompat/v6',
+    'value.avro-confluent.url' = '${ORDER_EVENTS_REGISTRY_URL}/apis/ccompat/v7',
     'value.avro-confluent.subject' = 'order-events-value'
 );
 
@@ -72,7 +72,7 @@ CREATE TABLE sales_trends_5m (
     'topic' = 'dataproduct-sales-trends-5m',
     'properties.bootstrap.servers' = '${KAFKA_BOOTSTRAP_URLS}',
     'value.format' = 'avro-confluent',
-    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v6',
+    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v7',
     'value.avro-confluent.subject' = 'sales-trends-value'
 );
 
@@ -89,7 +89,7 @@ CREATE TABLE sales_trends_daily (
     'topic' = 'dataproduct-sales-trends-daily',
     'properties.bootstrap.servers' = '${KAFKA_BOOTSTRAP_URLS}',
     'value.format' = 'avro-confluent',
-    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v6',
+    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v7',
     'value.avro-confluent.subject' = 'sales-trends-value'
 );
 
@@ -184,7 +184,7 @@ CREATE TABLE order_events_src_for_iceberg (
     -- 一定時間データが来ないパーティションは watermark 計算から除外する。
     'scan.watermark.idle-timeout' = '30s',
     'value.format' = 'avro-confluent',
-    'value.avro-confluent.url' = '${ORDER_EVENTS_REGISTRY_URL}/apis/ccompat/v6',
+    'value.avro-confluent.url' = '${ORDER_EVENTS_REGISTRY_URL}/apis/ccompat/v7',
     'value.avro-confluent.subject' = 'order-events-value'
 );
 

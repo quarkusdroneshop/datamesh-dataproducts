@@ -47,7 +47,7 @@ CREATE TABLE component_stock_events (
     'key.format' = 'raw',
     'key.fields' = 'skuId',
     'value.format' = 'avro-confluent',
-    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v6',
+    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v7',
     'value.avro-confluent.subject' = 'component-stock-events-value',
     -- 登録済みのスキーマ (component-stock-event.avsc) を指定する。指定しないと、Flink が作るスキーマの名前と型が違い、
     -- 非互換 (409) で失敗する。読む側も同じ (列挙型を、文字列の列で受ける)。列の NOT NULL も、スキーマと一致させる。
@@ -90,7 +90,7 @@ CREATE TABLE component_stock_current (
     'properties.bootstrap.servers' = '${KAFKA_BOOTSTRAP_URLS}',
     'key.format' = 'raw',
     'value.format' = 'avro-confluent',
-    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v6',
+    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v7',
     'value.avro-confluent.subject' = 'component-stock-current-value'
 );
 
@@ -128,7 +128,7 @@ CREATE TABLE component_stock_quantity (
     'properties.bootstrap.servers' = '${KAFKA_BOOTSTRAP_URLS}',
     'key.format' = 'raw',
     'value.format' = 'avro-confluent',
-    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v6',
+    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v7',
     'value.avro-confluent.subject' = 'component-stock-quantity-value',
     -- 登録するスキーマを指定する (schema/component-stock-quantity.avsc と同じ)。指定しないと、Flink が作るスキーマの
     -- レコード名が違い、Apicurio が非互換 (409) として拒否する。列の型と NOT NULL も、スキーマと一致させる。
@@ -209,7 +209,7 @@ CREATE TABLE component_stock_events_src_for_iceberg (
     'properties.group.id' = 'component-stock-flink-iceberg-events',
     'scan.startup.mode' = 'earliest-offset',
     'value.format' = 'avro-confluent',
-    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v6',
+    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v7',
     'value.avro-confluent.subject' = 'component-stock-events-value',
     -- 登録済みのスキーマ (component-stock-event.avsc) を指定する。指定しないと、Flink が作るスキーマの名前と型が違い、
     -- 非互換 (409) で失敗する。読む側も同じ (列挙型を、文字列の列で受ける)。列の NOT NULL も、スキーマと一致させる。

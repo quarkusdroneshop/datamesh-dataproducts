@@ -37,7 +37,7 @@ CREATE TABLE order_events_src (
     'properties.group.id' = 'customer-360-flink',
     'scan.startup.mode' = 'earliest-offset',
     'value.format' = 'avro-confluent',
-    'value.avro-confluent.url' = '${ORDER_EVENTS_REGISTRY_URL}/apis/ccompat/v6',
+    'value.avro-confluent.url' = '${ORDER_EVENTS_REGISTRY_URL}/apis/ccompat/v7',
     'value.avro-confluent.subject' = 'order-events-value'
 );
 
@@ -56,7 +56,7 @@ CREATE TABLE customer_360 (
     'properties.bootstrap.servers' = '${KAFKA_BOOTSTRAP_URLS}',
     'key.format' = 'raw',
     'value.format' = 'avro-confluent',
-    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v6',
+    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v7',
     'value.avro-confluent.subject' = 'customer-360-value'
 );
 
@@ -109,7 +109,7 @@ CREATE TABLE order_events_src_for_iceberg (
     'properties.group.id' = 'customer-360-flink-iceberg',
     'scan.startup.mode' = 'earliest-offset',
     'value.format' = 'avro-confluent',
-    'value.avro-confluent.url' = '${ORDER_EVENTS_REGISTRY_URL}/apis/ccompat/v6',
+    'value.avro-confluent.url' = '${ORDER_EVENTS_REGISTRY_URL}/apis/ccompat/v7',
     'value.avro-confluent.subject' = 'order-events-value'
 );
 

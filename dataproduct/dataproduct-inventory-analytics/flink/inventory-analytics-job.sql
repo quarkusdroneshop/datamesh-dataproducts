@@ -24,7 +24,7 @@ CREATE TABLE component_stock_events_src (
     'scan.startup.mode' = 'earliest-offset',
     'scan.watermark.idle-timeout' = '30s',
     'value.format' = 'avro-confluent',
-    'value.avro-confluent.url' = '${INVENTORY_EVENTS_REGISTRY_URL}/apis/ccompat/v6',
+    'value.avro-confluent.url' = '${INVENTORY_EVENTS_REGISTRY_URL}/apis/ccompat/v7',
     'value.avro-confluent.subject' = 'component-stock-events-value',
     -- 登録済みのスキーマ (component-stock-event.avsc) を指定する。指定しないと、Flink が作るスキーマの名前と型が違い、
     -- 非互換 (409) で失敗する。読む側も同じ (列挙型を、文字列の列で受ける)。列の NOT NULL も、スキーマと一致させる。
@@ -47,7 +47,7 @@ CREATE TABLE order_events_src (
     'scan.startup.mode' = 'earliest-offset',
     'scan.watermark.idle-timeout' = '30s',
     'value.format' = 'avro-confluent',
-    'value.avro-confluent.url' = '${ORDER_EVENTS_REGISTRY_URL}/apis/ccompat/v6',
+    'value.avro-confluent.url' = '${ORDER_EVENTS_REGISTRY_URL}/apis/ccompat/v7',
     'value.avro-confluent.subject' = 'order-events-value'
 );
 
@@ -62,7 +62,7 @@ CREATE TABLE inventory_turnover (
     'topic' = 'inventory_turnover',
     'properties.bootstrap.servers' = '${KAFKA_BOOTSTRAP_URLS}',
     'value.format' = 'avro-confluent',
-    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v6',
+    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v7',
     'value.avro-confluent.subject' = 'inventory-turnover-value'
 );
 
@@ -79,7 +79,7 @@ CREATE TABLE stockout_risk (
     'properties.bootstrap.servers' = '${KAFKA_BOOTSTRAP_URLS}',
     'key.format' = 'raw',
     'value.format' = 'avro-confluent',
-    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v6',
+    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v7',
     'value.avro-confluent.subject' = 'stockout-risk-value'
 );
 
@@ -165,7 +165,7 @@ CREATE TABLE component_stock_events_src_for_iceberg (
     'scan.startup.mode' = 'earliest-offset',
     'scan.watermark.idle-timeout' = '30s',
     'value.format' = 'avro-confluent',
-    'value.avro-confluent.url' = '${INVENTORY_EVENTS_REGISTRY_URL}/apis/ccompat/v6',
+    'value.avro-confluent.url' = '${INVENTORY_EVENTS_REGISTRY_URL}/apis/ccompat/v7',
     'value.avro-confluent.subject' = 'component-stock-events-value',
     -- 登録済みのスキーマ (component-stock-event.avsc) を指定する。指定しないと、Flink が作るスキーマの名前と型が違い、
     -- 非互換 (409) で失敗する。読む側も同じ (列挙型を、文字列の列で受ける)。列の NOT NULL も、スキーマと一致させる。
@@ -188,7 +188,7 @@ CREATE TABLE order_events_src_for_iceberg (
     'scan.startup.mode' = 'earliest-offset',
     'scan.watermark.idle-timeout' = '30s',
     'value.format' = 'avro-confluent',
-    'value.avro-confluent.url' = '${ORDER_EVENTS_REGISTRY_URL}/apis/ccompat/v6',
+    'value.avro-confluent.url' = '${ORDER_EVENTS_REGISTRY_URL}/apis/ccompat/v7',
     'value.avro-confluent.subject' = 'order-events-value'
 );
 

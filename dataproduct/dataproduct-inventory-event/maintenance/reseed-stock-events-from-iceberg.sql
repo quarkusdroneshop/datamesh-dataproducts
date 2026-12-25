@@ -30,7 +30,7 @@ CREATE TABLE component_stock_events (
     'key.format' = 'raw',
     'key.fields' = 'skuId',
     'value.format' = 'avro-confluent',
-    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v6',
+    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v7',
     'value.avro-confluent.subject' = 'component-stock-events-value'
 );
 

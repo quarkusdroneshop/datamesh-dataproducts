@@ -77,7 +77,7 @@ CREATE TABLE component_stock_quantity_src (
     'properties.bootstrap.servers' = '${KAFKA_BOOTSTRAP_URLS}',
     'key.format' = 'raw',
     'value.format' = 'avro-confluent',
-    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v6',
+    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v7',
     'value.avro-confluent.subject' = 'component-stock-quantity-value'
 );
 
@@ -105,7 +105,7 @@ CREATE TABLE assembly_order_work (
     'properties.bootstrap.servers' = '${KAFKA_BOOTSTRAP_URLS}',
     'key.format' = 'raw',
     'value.format' = 'avro-confluent',
-    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v6',
+    'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v7',
     'value.avro-confluent.subject' = 'assembly-order-work-value'
 );
 

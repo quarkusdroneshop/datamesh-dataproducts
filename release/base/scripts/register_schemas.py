@@ -48,7 +48,7 @@ def get_token(token_url, client_id, client_secret):
 
 
 def register(registry_url, token, subject, schema_text):
-    url = f"{registry_url.rstrip('/')}/apis/ccompat/v6/subjects/{subject}/versions"
+    url = f"{registry_url.rstrip('/')}/apis/ccompat/v7/subjects/{subject}/versions"
     body = json.dumps({"schema": schema_text}).encode()
     return http("POST", url, body, {"Authorization": f"Bearer {token}", "Content-Type": "application/vnd.schemaregistry.v1+json"})
 
