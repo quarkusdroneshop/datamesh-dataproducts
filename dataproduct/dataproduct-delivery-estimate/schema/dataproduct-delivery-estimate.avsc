@@ -1,0 +1,68 @@
+{
+  "type": "record",
+  "name": "DeliveryEstimate",
+  "namespace": "io.quarkusdroneshop.dataproducts.deliveryestimate",
+  "fields": [
+    {
+      "name": "eventId",
+      "type": "string"
+    },
+    {
+      "name": "whiteQty",
+      "type": "int"
+    },
+    {
+      "name": "redQty",
+      "type": "int"
+    },
+    {
+      "name": "acceptable",
+      "type": "boolean"
+    },
+    {
+      "name": "earliestDueAt",
+      "type": [
+        "null",
+        {
+          "type": "long",
+          "logicalType": "timestamp-millis"
+        }
+      ],
+      "default": null
+    },
+    {
+      "name": "expressAvailable",
+      "type": "boolean",
+      "default": false
+    },
+    {
+      "name": "expressDueAt",
+      "type": [
+        "null",
+        {
+          "type": "long",
+          "logicalType": "timestamp-millis"
+        }
+      ],
+      "default": null
+    },
+    {
+      "name": "calculatedAt",
+      "type": {
+        "type": "long",
+        "logicalType": "timestamp-millis"
+      }
+    },
+    {
+      "name": "expiresAt",
+      "type": {
+        "type": "long",
+        "logicalType": "timestamp-millis"
+      }
+    },
+    {
+      "name": "planVersion",
+      "type": "long"
+    }
+  ]
+}

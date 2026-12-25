@@ -1,0 +1,38 @@
+{
+  "type": "record",
+  "name": "PartsStock",
+  "namespace": "io.quarkusdroneshop.dataproducts.partsstock",
+  "fields": [
+    {
+      "name": "eventId",
+      "type": "string"
+    },
+    {
+      "name": "partId",
+      "type": "string"
+    },
+    {
+      "name": "quantity",
+      "type": "int"
+    },
+    {
+      "name": "restockSeconds",
+      "type": "int",
+      "default": 120
+    },
+    {
+      "name": "appliedWorkOrderIds",
+      "type": {
+        "type": "array",
+        "items": "string"
+      }
+    },
+    {
+      "name": "updatedAt",
+      "type": {
+        "type": "long",
+        "logicalType": "timestamp-millis"
+      }
+    }
+  ]
+}

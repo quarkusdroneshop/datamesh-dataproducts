@@ -1,0 +1,66 @@
+{
+  "type": "record",
+  "name": "Part",
+  "namespace": "io.quarkusdroneshop.dataproducts.partscatalog",
+  "fields": [
+    {
+      "name": "eventId",
+      "type": "string"
+    },
+    {
+      "name": "partId",
+      "type": "string"
+    },
+    {
+      "name": "name",
+      "type": "string"
+    },
+    {
+      "name": "category",
+      "type": "string"
+    },
+    {
+      "name": "series",
+      "type": "string"
+    },
+    {
+      "name": "price",
+      "type": {
+        "type": "bytes",
+        "logicalType": "decimal",
+        "precision": 10,
+        "scale": 2
+      }
+    },
+    {
+      "name": "extraSeconds",
+      "type": "int",
+      "default": 0
+    },
+    {
+      "name": "attributes",
+      "type": {
+        "type": "map",
+        "values": "string"
+      },
+      "default": {}
+    },
+    {
+      "name": "requires",
+      "type": {
+        "type": "array",
+        "items": "string"
+      },
+      "default": []
+    },
+    {
+      "name": "active",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "name": "version",
+      "type": "long"
+    }
+  ]
+}

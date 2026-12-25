@@ -1,0 +1,30 @@
+{
+  "type": "record",
+  "name": "WarehouseStock",
+  "namespace": "io.quarkusdroneshop.dataproducts.warehousestock",
+  "fields": [
+    {
+      "name": "eventId",
+      "type": "string"
+    },
+    {
+      "name": "slot",
+      "type": "string"
+    },
+    {
+      "name": "color",
+      "type": [
+        "null",
+        "string"
+      ],
+      "default": null
+    },
+    {
+      "name": "updatedAt",
+      "type": {
+        "type": "long",
+        "logicalType": "timestamp-millis"
+      }
+    }
+  ]
+}
