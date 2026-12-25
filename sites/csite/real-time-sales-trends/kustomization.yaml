@@ -17,5 +17,5 @@ configMapGenerator:
       - INVENTORY_EVENTS_TOPIC=shop-asite.dataproduct-inventory-events
       - ORDERS_IN_TOPIC=shop-asite.orders-in
       - ORDERS_UP_TOPIC=shop-bsite.orders-up
-      - ORDER_EVENTS_REGISTRY_URL=http://droneshop-apicurioregistry-kafkasql.quarkusdroneshop-demo.router-default.apps.ocp.5hfrg.sandbox770.opentlc.com
+      - ORDER_EVENTS_REGISTRY_URL=http://droneshop-apicurioregistry-kafkasql.quarkusdroneshop-demo.router-default.apps.ocp.rsghw.sandbox3304.opentlc.com
       - ORDER_EVENTS_TOPIC=shop-asite.dataproduct-order-events
