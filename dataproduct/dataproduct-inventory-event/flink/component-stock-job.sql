@@ -51,7 +51,7 @@ CREATE TABLE component_stock_events (
     'value.avro-confluent.subject' = 'component-stock-events-value',
     -- 登録済みのスキーマ (component-stock-event.avsc) を指定する。指定しないと、Flink が作るスキーマの名前と型が違い、
     -- 非互換 (409) で失敗する。読む側も同じ (列挙型を、文字列の列で受ける)。列の NOT NULL も、スキーマと一致させる。
-    'value.avro-confluent.schema' = '{"type":"record","name":"ComponentStockEvent","namespace":"io.quarkusdroneshop.dataproducts.componentstock","fields":[{"name":"eventId","type":"string"},{"name":"skuId","type":"string"},{"name":"item","type":"string"},{"name":"eventType","type":{"type":"enum","name":"ComponentStockEventType","symbols":["RESTOCK_REQUESTED","RESTOCK_COMPLETED"]}},{"name":"eventTimestamp","type":{"type":"long","logicalType":"timestamp-millis"}},{"name":"sourceTopic","type":"string"}]}'
+    'value.avro-confluent.schema' = '{"type":"record","name":"ComponentStockEvent","namespace":"io.quarkusdroneshop.dataproducts.componentstock","fields":[{"name":"eventId","type":"string"},{"name":"skuId","type":"string"},{"name":"item","type":"string"},{"name":"eventType","type":"string"},{"name":"eventTimestamp","type":{"type":"long","logicalType":"timestamp-millis"}},{"name":"sourceTopic","type":"string"}]}'
 );
 
 SET 'pipeline.name' = 'inventory-event/stock-events';
@@ -213,7 +213,7 @@ CREATE TABLE component_stock_events_src_for_iceberg (
     'value.avro-confluent.subject' = 'component-stock-events-value',
     -- 登録済みのスキーマ (component-stock-event.avsc) を指定する。指定しないと、Flink が作るスキーマの名前と型が違い、
     -- 非互換 (409) で失敗する。読む側も同じ (列挙型を、文字列の列で受ける)。列の NOT NULL も、スキーマと一致させる。
-    'value.avro-confluent.schema' = '{"type":"record","name":"ComponentStockEvent","namespace":"io.quarkusdroneshop.dataproducts.componentstock","fields":[{"name":"eventId","type":"string"},{"name":"skuId","type":"string"},{"name":"item","type":"string"},{"name":"eventType","type":{"type":"enum","name":"ComponentStockEventType","symbols":["RESTOCK_REQUESTED","RESTOCK_COMPLETED"]}},{"name":"eventTimestamp","type":{"type":"long","logicalType":"timestamp-millis"}},{"name":"sourceTopic","type":"string"}]}'
+    'value.avro-confluent.schema' = '{"type":"record","name":"ComponentStockEvent","namespace":"io.quarkusdroneshop.dataproducts.componentstock","fields":[{"name":"eventId","type":"string"},{"name":"skuId","type":"string"},{"name":"item","type":"string"},{"name":"eventType","type":"string"},{"name":"eventTimestamp","type":{"type":"long","logicalType":"timestamp-millis"}},{"name":"sourceTopic","type":"string"}]}'
 );
 
 CREATE TABLE inventory_out_for_iceberg (

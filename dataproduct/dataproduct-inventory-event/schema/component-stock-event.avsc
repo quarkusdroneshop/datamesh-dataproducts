@@ -8,7 +8,7 @@
     { "name": "item", "type": "string" },
     {
       "name": "eventType",
-      "type": { "type": "enum", "name": "ComponentStockEventType", "symbols": ["RESTOCK_REQUESTED", "RESTOCK_COMPLETED"] }
+      "type": "string"
     },
     { "name": "eventTimestamp", "type": { "type": "long", "logicalType": "timestamp-millis" } },
     { "name": "sourceTopic", "type": "string" }
