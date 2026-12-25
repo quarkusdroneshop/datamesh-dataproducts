@@ -36,6 +36,7 @@ KNOWN_VARS = {
     "ORDERS_IN_TOPIC", "ORDERS_UP_TOPIC", "EIGHTY_SIX_TOPIC",
     "ORDER_EVENTS_TOPIC", "ORDER_EVENTS_REGISTRY_URL",
     "INVENTORY_EVENTS_TOPIC", "INVENTORY_EVENTS_REGISTRY_URL",
+    "PSEUDONYM_SECRET",     # お客様名の仮名化 (Secret dataproducts-pseudonym)
 }
 # 対応する .avsc を持たない、派生のトピックの表 (Flink が作り、Apicurio に subject だけを登録する)。--strict で警告にしない
 DERIVED_TABLES = {"component_stock_current"}

@@ -109,6 +109,9 @@ spec:
           configMap: {{name: {s}-schemas}}"""]
     for p in sqls:
         stem = p.stem
+        # 仮名化する SQL は、秘密の値が必須 (optional にしない)
+        pseudonym = ("\n            - {name: PSEUDONYM_SECRET, valueFrom: {secretKeyRef: "
+                     "{name: dataproducts-pseudonym, key: secret}}}") if "${PSEUDONYM_SECRET}" in p.read_text() else ""
         out.append(f"""---
 apiVersion: batch/v1
 kind: Job
@@ -132,7 +135,7 @@ spec:
             - {{name: SQL_IN, value: /sql/{p.name}}}
             - {{name: SQL_OUT, value: /work/job.sql}}
             - {{name: FLINK_REST, value: "http://dataproducts-flink-rest:8081"}}
-            - {{name: MODE, value: savepoint}}      # cancel にすると、状態を引き継がず、止めるだけ
+            - {{name: MODE, value: savepoint}}      # cancel にすると、状態を引き継がず、止めるだけ{pseudonym}
           volumeMounts:
             - {{name: scripts, mountPath: /scripts}}
             - {{name: sql, mountPath: /sql}}
@@ -149,7 +152,7 @@ spec:
             - {{name: AWS_ACCESS_KEY_ID, valueFrom: {{secretKeyRef: {{name: dataproducts-minio-auth, key: rootUser, optional: true}}}}}}
             - {{name: AWS_SECRET_ACCESS_KEY, valueFrom: {{secretKeyRef: {{name: dataproducts-minio-auth, key: rootPassword, optional: true}}}}}}
             - {{name: AWS_REGION, value: us-east-1}}
-            - {{name: SQL_OUT, value: /work/job.sql}}
+            - {{name: SQL_OUT, value: /work/job.sql}}{pseudonym}
           volumeMounts:
             - {{name: scripts, mountPath: /scripts}}
             - {{name: work, mountPath: /work}}

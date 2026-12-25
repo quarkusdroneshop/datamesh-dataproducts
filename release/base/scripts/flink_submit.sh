@@ -14,6 +14,10 @@ curl -fL -o /opt/flink/lib/hadoop-client-runtime.jar $M1/org/apache/hadoop/hadoo
 : "${ORDER_EVENTS_REGISTRY_URL:=$APICURIO_REGISTRY_URL}"
 : "${INVENTORY_EVENTS_REGISTRY_URL:=$APICURIO_REGISTRY_URL}"
 export ORDER_EVENTS_REGISTRY_URL INVENTORY_EVENTS_REGISTRY_URL
+# 秘密の値がないと、仮名が誰でも計算できる値になる。投入しない
+if grep -q '\${PSEUDONYM_SECRET}' "${SQL_OUT:-/work/job.sql}" && [ -z "${PSEUDONYM_SECRET:-}" ]; then
+  echo "PSEUDONYM_SECRET がありません (Secret dataproducts-pseudonym)" >&2; exit 1
+fi
 envsubst < "${SQL_OUT:-/work/job.sql}" > /tmp/job.sql
 exec /opt/flink/bin/sql-client.sh -Dexecution.target=remote \
   -Drest.address="${FLINK_REST_HOST:-dataproducts-flink-rest}" -Drest.port=8081 -f /tmp/job.sql

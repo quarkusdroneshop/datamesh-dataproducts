@@ -19,6 +19,9 @@
 SET 'execution.checkpointing.interval' = '10s';
 SET 'execution.checkpointing.mode' = 'EXACTLY_ONCE';
 
+-- お客様の名前と会員番号は、公開する前に仮名にする ('anon-' + SHA-256(秘密の値 + 元の値) の先頭 16 桁)。
+-- 秘密の値は envsubst で埋め込む。web の購入履歴も、同じ値で入力された名前を仮名にして引く。
+
 -- =========================================================
 -- ソース: 各ドメインの生トピック
 -- =========================================================
@@ -32,8 +35,12 @@ CREATE TABLE orders_in (
     orderSource        STRING,
     location           STRING,
     loyaltyMemberId    STRING,
-    qdca10LineItems    ARRAY<ROW<itemId STRING, item STRING, name STRING, price DECIMAL(10,2)>>,
-    qdca10proLineItems ARRAY<ROW<itemId STRING, item STRING, name STRING, price DECIMAL(10,2)>>,
+    qdca10LineItems    ARRAY<ROW<itemId STRING, item STRING, name STRING, price DECIMAL(10,2), partIds ARRAY<STRING>>>,
+    qdca10proLineItems ARRAY<ROW<itemId STRING, item STRING, name STRING, price DECIMAL(10,2), partIds ARRAY<STRING>>>,
+    -- 受注時に画面で答えた納期 (エポックミリ秒) と、構成画面の注文の項目。従来の注文にはない
+    promisedDueAt      BIGINT,
+    deliveryOption     STRING,
+    catalogVersion     BIGINT,
     event_time         TIMESTAMP(3) METADATA FROM 'timestamp',
     WATERMARK FOR event_time AS event_time - INTERVAL '5' SECOND
 ) WITH (
@@ -146,7 +153,11 @@ CREATE TABLE order_events_from_orders_in_qdca10 (
         madeBy STRING
     >,
     sourceDomain    STRING,
-    sourceTopic     STRING
+    sourceTopic     STRING,
+    promisedDueAt   BIGINT,
+    deliveryOption  STRING,
+    catalogVersion  BIGINT,
+    partIds         ARRAY<STRING>
 ) WITH (
     'connector' = 'kafka',
     'topic' = 'dataproduct-order-events',
@@ -187,7 +198,11 @@ CREATE TABLE order_events_from_orders_in_qdca10pro (
         madeBy STRING
     >,
     sourceDomain    STRING,
-    sourceTopic     STRING
+    sourceTopic     STRING,
+    promisedDueAt   BIGINT,
+    deliveryOption  STRING,
+    catalogVersion  BIGINT,
+    partIds         ARRAY<STRING>
 ) WITH (
     'connector' = 'kafka',
     'topic' = 'dataproduct-order-events',
@@ -221,7 +236,11 @@ CREATE TABLE order_events_from_orders_up (
         madeBy STRING
     >,
     sourceDomain    STRING,
-    sourceTopic     STRING
+    sourceTopic     STRING,
+    promisedDueAt   BIGINT,
+    deliveryOption  STRING,
+    catalogVersion  BIGINT,
+    partIds         ARRAY<STRING>
 ) WITH (
     'connector' = 'kafka',
     'topic' = 'dataproduct-order-events',
@@ -255,7 +274,11 @@ CREATE TABLE order_events_from_eighty_six (
         madeBy STRING
     >,
     sourceDomain    STRING,
-    sourceTopic     STRING
+    sourceTopic     STRING,
+    promisedDueAt   BIGINT,
+    deliveryOption  STRING,
+    catalogVersion  BIGINT,
+    partIds         ARRAY<STRING>
 ) WITH (
     'connector' = 'kafka',
     'topic' = 'dataproduct-order-events',
@@ -296,13 +319,14 @@ SELECT
     o.event_time                                        AS eventTimestamp,
     o.orderSource                                       AS orderSource,
     o.location                                          AS location,
-    o.loyaltyMemberId                                   AS loyaltyMemberId,
+    CASE WHEN o.loyaltyMemberId IS NULL OR o.loyaltyMemberId = '' THEN o.loyaltyMemberId ELSE CONCAT('anon-', SUBSTRING(SHA256(CONCAT('${PSEUDONYM_SECRET}', o.loyaltyMemberId)), 1, 16)) END AS loyaltyMemberId,
     'PLACED'                                             AS orderStatus,
-    ROW(t.itemId, t.item, t.name, t.price, 'PLACED', 'QDCA10', CAST(NULL AS STRING)) AS lineItem,
+    ROW(t.itemId, t.item, CASE WHEN t.name IS NULL OR t.name = '' THEN t.name ELSE CONCAT('anon-', SUBSTRING(SHA256(CONCAT('${PSEUDONYM_SECRET}', t.name)), 1, 16)) END, t.price, 'PLACED', 'QDCA10', CAST(NULL AS STRING)) AS lineItem,
     'counter'                                           AS sourceDomain,
-    'orders-in'                                         AS sourceTopic
+    'orders-in'                                         AS sourceTopic,
+    o.promisedDueAt, o.deliveryOption, o.catalogVersion, t.partIds
 FROM orders_in AS o
-CROSS JOIN UNNEST(o.qdca10LineItems) AS t(itemId, item, name, price);
+CROSS JOIN UNNEST(o.qdca10LineItems) AS t(itemId, item, name, price, partIds);
 
 INSERT INTO order_events_from_orders_in_qdca10pro
 SELECT
@@ -312,13 +336,14 @@ SELECT
     o.event_time                                        AS eventTimestamp,
     o.orderSource                                       AS orderSource,
     o.location                                          AS location,
-    o.loyaltyMemberId                                   AS loyaltyMemberId,
+    CASE WHEN o.loyaltyMemberId IS NULL OR o.loyaltyMemberId = '' THEN o.loyaltyMemberId ELSE CONCAT('anon-', SUBSTRING(SHA256(CONCAT('${PSEUDONYM_SECRET}', o.loyaltyMemberId)), 1, 16)) END AS loyaltyMemberId,
     'PLACED'                                             AS orderStatus,
-    ROW(t.itemId, t.item, t.name, t.price, 'PLACED', 'QDCA10PRO', CAST(NULL AS STRING)) AS lineItem,
+    ROW(t.itemId, t.item, CASE WHEN t.name IS NULL OR t.name = '' THEN t.name ELSE CONCAT('anon-', SUBSTRING(SHA256(CONCAT('${PSEUDONYM_SECRET}', t.name)), 1, 16)) END, t.price, 'PLACED', 'QDCA10PRO', CAST(NULL AS STRING)) AS lineItem,
     'counter'                                           AS sourceDomain,
-    'orders-in'                                         AS sourceTopic
+    'orders-in'                                         AS sourceTopic,
+    o.promisedDueAt, o.deliveryOption, o.catalogVersion, t.partIds
 FROM orders_in AS o
-CROSS JOIN UNNEST(o.qdca10proLineItems) AS t(itemId, item, name, price);
+CROSS JOIN UNNEST(o.qdca10proLineItems) AS t(itemId, item, name, price, partIds);
 
 -- =========================================================
 -- 2. LINE_ITEM_STATUS_CHANGED (明細) : orders-up から
@@ -340,12 +365,12 @@ SELECT
     u.event_time                                        AS eventTimestamp,
     oi.orderSource                                      AS orderSource,
     oi.location                                         AS location,
-    oi.loyaltyMemberId                                  AS loyaltyMemberId,
+    CASE WHEN oi.loyaltyMemberId IS NULL OR oi.loyaltyMemberId = '' THEN oi.loyaltyMemberId ELSE CONCAT('anon-', SUBSTRING(SHA256(CONCAT('${PSEUDONYM_SECRET}', oi.loyaltyMemberId)), 1, 16)) END AS loyaltyMemberId,
     'FULFILLED'                                         AS orderStatus,
     ROW(
         u.lineItemId,
         u.item,
-        u.name,
+        CASE WHEN u.name IS NULL OR u.name = '' THEN u.name ELSE CONCAT('anon-', SUBSTRING(SHA256(CONCAT('${PSEUDONYM_SECRET}', u.name)), 1, 16)) END,
         CAST(NULL AS DECIMAL(10,2)),
         'FULFILLED',
         CASE
@@ -360,7 +385,8 @@ SELECT
         WHEN u.madeBy LIKE 'qdca10%' THEN 'qdca10'
         ELSE CAST(NULL AS STRING)
     END                                                  AS sourceDomain,
-    'orders-up'                                         AS sourceTopic
+    'orders-up'                                         AS sourceTopic,
+    oi.promisedDueAt, oi.deliveryOption, oi.catalogVersion, CAST(NULL AS ARRAY<STRING>) AS partIds
 FROM orders_up AS u
 -- 通常の JOIN は Kafka sink (append-only) が非対応の update/delete 変更を生成する
 -- (Table sink '...' doesn't support consuming update and delete changes) ため、
@@ -392,7 +418,8 @@ SELECT
     'CANCELLED'                                          AS orderStatus,
     ROW(e.lineItemId, e.item, CAST(NULL AS STRING), CAST(NULL AS DECIMAL(10,2)), CAST(NULL AS STRING), CAST(NULL AS STRING), CAST(NULL AS STRING)) AS lineItem,
     'qdca10'                                            AS sourceDomain,
-    'eighty-six'                                        AS sourceTopic
+    'eighty-six'                                        AS sourceTopic,
+    CAST(NULL AS BIGINT), CAST(NULL AS STRING), CAST(NULL AS BIGINT), CAST(NULL AS ARRAY<STRING>)
 FROM eighty_six AS e
 -- orders-up と同様、疎通確認用の ping メッセージを除外する。
 WHERE e.orderId IS NOT NULL AND e.item IS NOT NULL;
