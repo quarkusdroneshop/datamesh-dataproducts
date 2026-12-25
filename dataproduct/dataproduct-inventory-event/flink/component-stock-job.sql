@@ -32,12 +32,12 @@ CREATE TABLE inventory_out (
 );
 
 CREATE TABLE component_stock_events (
-    eventId        STRING,
-    skuId          STRING,
-    item           STRING,
-    eventType      STRING,
-    eventTimestamp TIMESTAMP(3),
-    sourceTopic    STRING
+    eventId        STRING NOT NULL,
+    skuId          STRING NOT NULL,
+    item           STRING NOT NULL,
+    eventType      STRING NOT NULL,
+    eventTimestamp TIMESTAMP(3) NOT NULL,
+    sourceTopic    STRING NOT NULL
 ) WITH (
     'connector' = 'kafka',
     -- dataproduct.* 命名 (MirrorMaker2 のクロスサイト購読対象パターンに合致させるため)。
@@ -48,7 +48,10 @@ CREATE TABLE component_stock_events (
     'key.fields' = 'skuId',
     'value.format' = 'avro-confluent',
     'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v6',
-    'value.avro-confluent.subject' = 'component-stock-events-value'
+    'value.avro-confluent.subject' = 'component-stock-events-value',
+    -- 登録済みのスキーマ (component-stock-event.avsc) を指定する。指定しないと、Flink が作るスキーマの名前と型が違い、
+    -- 非互換 (409) で失敗する。読む側も同じ (列挙型を、文字列の列で受ける)。列の NOT NULL も、スキーマと一致させる。
+    'value.avro-confluent.schema' = '{"type":"record","name":"ComponentStockEvent","namespace":"io.quarkusdroneshop.dataproducts.componentstock","fields":[{"name":"eventId","type":"string"},{"name":"skuId","type":"string"},{"name":"item","type":"string"},{"name":"eventType","type":{"type":"enum","name":"ComponentStockEventType","symbols":["RESTOCK_REQUESTED","RESTOCK_COMPLETED"]}},{"name":"eventTimestamp","type":{"type":"long","logicalType":"timestamp-millis"}},{"name":"sourceTopic","type":"string"}]}'
 );
 
 SET 'pipeline.name' = 'inventory-event/stock-events';
@@ -65,7 +68,10 @@ SELECT
     END                                                           AS eventType,
     i.event_time                                                 AS eventTimestamp,
     'inventory-out'                                              AS sourceTopic
-FROM inventory_out AS i;
+FROM inventory_out AS i
+-- スキーマは null と、ほかの種類を受けない。欠けた行は、読み飛ばす
+WHERE i.skuId IS NOT NULL AND i.item IS NOT NULL
+  AND i.eventType IN ('RESTOCK_REQUESTED_EVENT', 'RESTOCK_COMPLETED_EVENT');
 
 -- =========================================================
 -- component_stock_current : skuId ごとの最新補充ステータス (upsert)
@@ -190,12 +196,12 @@ CREATE CATALOG iceberg_catalog WITH (
 -- Kafka 側 component_stock_events と同じ eventId (UUID) を Iceberg にも残すため、
 -- inventory_out を再正規化せず、上で公開した dataproduct-inventory-events を読む。
 CREATE TABLE component_stock_events_src_for_iceberg (
-    eventId        STRING,
-    skuId          STRING,
-    item           STRING,
-    eventType      STRING,
-    eventTimestamp TIMESTAMP(3),
-    sourceTopic    STRING
+    eventId        STRING NOT NULL,
+    skuId          STRING NOT NULL,
+    item           STRING NOT NULL,
+    eventType      STRING NOT NULL,
+    eventTimestamp TIMESTAMP(3) NOT NULL,
+    sourceTopic    STRING NOT NULL
 ) WITH (
     'connector' = 'kafka',
     'topic' = 'dataproduct-inventory-events',
@@ -204,7 +210,10 @@ CREATE TABLE component_stock_events_src_for_iceberg (
     'scan.startup.mode' = 'earliest-offset',
     'value.format' = 'avro-confluent',
     'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v6',
-    'value.avro-confluent.subject' = 'component-stock-events-value'
+    'value.avro-confluent.subject' = 'component-stock-events-value',
+    -- 登録済みのスキーマ (component-stock-event.avsc) を指定する。指定しないと、Flink が作るスキーマの名前と型が違い、
+    -- 非互換 (409) で失敗する。読む側も同じ (列挙型を、文字列の列で受ける)。列の NOT NULL も、スキーマと一致させる。
+    'value.avro-confluent.schema' = '{"type":"record","name":"ComponentStockEvent","namespace":"io.quarkusdroneshop.dataproducts.componentstock","fields":[{"name":"eventId","type":"string"},{"name":"skuId","type":"string"},{"name":"item","type":"string"},{"name":"eventType","type":{"type":"enum","name":"ComponentStockEventType","symbols":["RESTOCK_REQUESTED","RESTOCK_COMPLETED"]}},{"name":"eventTimestamp","type":{"type":"long","logicalType":"timestamp-millis"}},{"name":"sourceTopic","type":"string"}]}'
 );
 
 CREATE TABLE inventory_out_for_iceberg (

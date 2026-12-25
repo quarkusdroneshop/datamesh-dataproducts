@@ -9,12 +9,12 @@ SET 'execution.checkpointing.interval' = '10s';
 SET 'execution.checkpointing.mode' = 'EXACTLY_ONCE';
 
 CREATE TABLE component_stock_events_src (
-    eventId        STRING,
-    skuId          STRING,
-    item           STRING,
-    eventType      STRING,
-    eventTimestamp TIMESTAMP(3),
-    sourceTopic    STRING,
+    eventId        STRING NOT NULL,
+    skuId          STRING NOT NULL,
+    item           STRING NOT NULL,
+    eventType      STRING NOT NULL,
+    eventTimestamp TIMESTAMP(3) NOT NULL,
+    sourceTopic    STRING NOT NULL,
     WATERMARK FOR eventTimestamp AS eventTimestamp - INTERVAL '10' SECOND
 ) WITH (
     'connector' = 'kafka',
@@ -25,7 +25,10 @@ CREATE TABLE component_stock_events_src (
     'scan.watermark.idle-timeout' = '30s',
     'value.format' = 'avro-confluent',
     'value.avro-confluent.url' = '${INVENTORY_EVENTS_REGISTRY_URL}/apis/ccompat/v6',
-    'value.avro-confluent.subject' = 'component-stock-events-value'
+    'value.avro-confluent.subject' = 'component-stock-events-value',
+    -- 登録済みのスキーマ (component-stock-event.avsc) を指定する。指定しないと、Flink が作るスキーマの名前と型が違い、
+    -- 非互換 (409) で失敗する。読む側も同じ (列挙型を、文字列の列で受ける)。列の NOT NULL も、スキーマと一致させる。
+    'value.avro-confluent.schema' = '{"type":"record","name":"ComponentStockEvent","namespace":"io.quarkusdroneshop.dataproducts.componentstock","fields":[{"name":"eventId","type":"string"},{"name":"skuId","type":"string"},{"name":"item","type":"string"},{"name":"eventType","type":{"type":"enum","name":"ComponentStockEventType","symbols":["RESTOCK_REQUESTED","RESTOCK_COMPLETED"]}},{"name":"eventTimestamp","type":{"type":"long","logicalType":"timestamp-millis"}},{"name":"sourceTopic","type":"string"}]}'
 );
 
 CREATE TABLE order_events_src (
@@ -147,12 +150,12 @@ CREATE CATALOG iceberg_catalog WITH (
 );
 
 CREATE TABLE component_stock_events_src_for_iceberg (
-    eventId        STRING,
-    skuId          STRING,
-    item           STRING,
-    eventType      STRING,
-    eventTimestamp TIMESTAMP(3),
-    sourceTopic    STRING,
+    eventId        STRING NOT NULL,
+    skuId          STRING NOT NULL,
+    item           STRING NOT NULL,
+    eventType      STRING NOT NULL,
+    eventTimestamp TIMESTAMP(3) NOT NULL,
+    sourceTopic    STRING NOT NULL,
     WATERMARK FOR eventTimestamp AS eventTimestamp - INTERVAL '10' SECOND
 ) WITH (
     'connector' = 'kafka',
@@ -163,7 +166,10 @@ CREATE TABLE component_stock_events_src_for_iceberg (
     'scan.watermark.idle-timeout' = '30s',
     'value.format' = 'avro-confluent',
     'value.avro-confluent.url' = '${INVENTORY_EVENTS_REGISTRY_URL}/apis/ccompat/v6',
-    'value.avro-confluent.subject' = 'component-stock-events-value'
+    'value.avro-confluent.subject' = 'component-stock-events-value',
+    -- 登録済みのスキーマ (component-stock-event.avsc) を指定する。指定しないと、Flink が作るスキーマの名前と型が違い、
+    -- 非互換 (409) で失敗する。読む側も同じ (列挙型を、文字列の列で受ける)。列の NOT NULL も、スキーマと一致させる。
+    'value.avro-confluent.schema' = '{"type":"record","name":"ComponentStockEvent","namespace":"io.quarkusdroneshop.dataproducts.componentstock","fields":[{"name":"eventId","type":"string"},{"name":"skuId","type":"string"},{"name":"item","type":"string"},{"name":"eventType","type":{"type":"enum","name":"ComponentStockEventType","symbols":["RESTOCK_REQUESTED","RESTOCK_COMPLETED"]}},{"name":"eventTimestamp","type":{"type":"long","logicalType":"timestamp-millis"}},{"name":"sourceTopic","type":"string"}]}'
 );
 
 CREATE TABLE order_events_src_for_iceberg (

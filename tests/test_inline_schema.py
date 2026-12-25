@@ -13,7 +13,7 @@ class InlineSchemaTest(unittest.TestCase):
         for sql in ROOT.glob("dataproduct/*/flink/*.sql"):
             for text in re.findall(r"'value\.avro-confluent\.schema'\s*=\s*'([^']*)'", sql.read_text(encoding="utf-8")):
                 inline = json.loads(text)
-                files = [json.loads(f.read_text(encoding="utf-8")) for f in (sql.parent.parent / "schema").glob("*.avsc")]
+                files = [json.loads(f.read_text(encoding="utf-8")) for f in ROOT.glob("dataproduct/*/schema/*.avsc")]
                 self.assertIn(inline, files, f"{sql.name}: {inline['name']}")
                 found += 1
         self.assertGreater(found, 0)
