@@ -41,20 +41,22 @@ CREATE TABLE order_events_src (
 );
 
 CREATE TABLE qdca10_lead_time (
-    itemId          STRING,
-    orderId         STRING,
+    itemId          STRING NOT NULL,
+    orderId         STRING NOT NULL,
     item            STRING,
-    placedAt        TIMESTAMP(3),
-    fulfilledAt     TIMESTAMP(3),
-    leadTimeSeconds BIGINT,
-    assemblyLine    STRING
+    placedAt        TIMESTAMP(3) NOT NULL,
+    fulfilledAt     TIMESTAMP(3) NOT NULL,
+    leadTimeSeconds BIGINT NOT NULL,
+    assemblyLine    STRING NOT NULL
 ) WITH (
     'connector' = 'kafka',
     'topic' = 'dataproduct-assembly-lead-time-qdca10',
     'properties.bootstrap.servers' = '${KAFKA_BOOTSTRAP_URLS}',
     'value.format' = 'avro-confluent',
     'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v7',
-    'value.avro-confluent.subject' = 'qdca10-lead-time-value'
+    'value.avro-confluent.subject' = 'qdca10-lead-time-value',
+    -- 登録済みのスキーマを指定する。指定しないと、Flink が作るスキーマの名前が違い、非互換で失敗する
+    'value.avro-confluent.schema' = '{"type":"record","name":"AssemblyLeadTime","namespace":"io.quarkusdroneshop.dataproducts.assemblyleadtime.qdca10","fields":[{"name":"itemId","type":"string"},{"name":"orderId","type":"string"},{"name":"item","type":["null","string"],"default":null},{"name":"placedAt","type":{"type":"long","logicalType":"timestamp-millis"}},{"name":"fulfilledAt","type":{"type":"long","logicalType":"timestamp-millis"}},{"name":"leadTimeSeconds","type":"long"},{"name":"assemblyLine","type":"string","default":"QDCA10"}]}'
 );
 
 -- =========================================================

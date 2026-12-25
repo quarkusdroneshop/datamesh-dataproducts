@@ -60,11 +60,11 @@ CREATE TABLE order_events_src (
 );
 
 CREATE TABLE sales_trends_5m (
-    item         STRING,
-    windowStart  TIMESTAMP(3),
-    windowEnd    TIMESTAMP(3),
-    orderCount   BIGINT,
-    revenue      DECIMAL(12,2),
+    item         STRING NOT NULL,
+    windowStart  TIMESTAMP(3) NOT NULL,
+    windowEnd    TIMESTAMP(3) NOT NULL,
+    orderCount   BIGINT NOT NULL,
+    revenue      DECIMAL(12,2) NOT NULL,
     assemblyLine STRING,
     location     STRING
 ) WITH (
@@ -73,15 +73,17 @@ CREATE TABLE sales_trends_5m (
     'properties.bootstrap.servers' = '${KAFKA_BOOTSTRAP_URLS}',
     'value.format' = 'avro-confluent',
     'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v7',
-    'value.avro-confluent.subject' = 'sales-trends-value'
+    'value.avro-confluent.subject' = 'sales-trends-value',
+    -- 登録済みのスキーマを指定する。指定しないと、Flink が作るスキーマの名前が違い、非互換で失敗する
+    'value.avro-confluent.schema' = '{"type":"record","name":"SalesTrend","namespace":"io.quarkusdroneshop.dataproducts.salestrends","fields":[{"name":"item","type":"string"},{"name":"windowStart","type":{"type":"long","logicalType":"timestamp-millis"}},{"name":"windowEnd","type":{"type":"long","logicalType":"timestamp-millis"}},{"name":"orderCount","type":"long"},{"name":"revenue","type":{"type":"bytes","logicalType":"decimal","precision":12,"scale":2}},{"name":"assemblyLine","type":["null","string"],"default":null},{"name":"location","type":["null","string"],"default":null}]}'
 );
 
 CREATE TABLE sales_trends_daily (
-    item         STRING,
-    windowStart  TIMESTAMP(3),
-    windowEnd    TIMESTAMP(3),
-    orderCount   BIGINT,
-    revenue      DECIMAL(12,2),
+    item         STRING NOT NULL,
+    windowStart  TIMESTAMP(3) NOT NULL,
+    windowEnd    TIMESTAMP(3) NOT NULL,
+    orderCount   BIGINT NOT NULL,
+    revenue      DECIMAL(12,2) NOT NULL,
     assemblyLine STRING,
     location     STRING
 ) WITH (
@@ -90,7 +92,9 @@ CREATE TABLE sales_trends_daily (
     'properties.bootstrap.servers' = '${KAFKA_BOOTSTRAP_URLS}',
     'value.format' = 'avro-confluent',
     'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v7',
-    'value.avro-confluent.subject' = 'sales-trends-value'
+    'value.avro-confluent.subject' = 'sales-trends-value',
+    -- 登録済みのスキーマを指定する。指定しないと、Flink が作るスキーマの名前が違い、非互換で失敗する
+    'value.avro-confluent.schema' = '{"type":"record","name":"SalesTrend","namespace":"io.quarkusdroneshop.dataproducts.salestrends","fields":[{"name":"item","type":"string"},{"name":"windowStart","type":{"type":"long","logicalType":"timestamp-millis"}},{"name":"windowEnd","type":{"type":"long","logicalType":"timestamp-millis"}},{"name":"orderCount","type":"long"},{"name":"revenue","type":{"type":"bytes","logicalType":"decimal","precision":12,"scale":2}},{"name":"assemblyLine","type":["null","string"],"default":null},{"name":"location","type":["null","string"],"default":null}]}'
 );
 
 -- 5分 Tumbling Window
