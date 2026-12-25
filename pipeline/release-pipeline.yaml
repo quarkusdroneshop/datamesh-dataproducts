@@ -107,6 +107,11 @@ spec:
                 value: $(params.BASE)
               - name: SITE
                 value: $(params.SITE)
+              # 契約の検査 (G-01)。Secret がなければ、検査しない
+              - name: OPENMETADATA_URL
+                valueFrom: {secretKeyRef: {name: dataproducts-om-gate, key: url, optional: true}}
+              - name: OPENMETADATA_TOKEN
+                valueFrom: {secretKeyRef: {name: dataproducts-om-gate, key: token, optional: true}}
             script: |
               #!/usr/bin/env bash
               set -uo pipefail
@@ -122,6 +127,7 @@ spec:
               [ -n "$BASE" ] && args+=(--base "$BASE" --release-gate target/test-report)
               # SITE があれば、そのサイトに配備するプロダクトだけを、判定と、止める条件の対象にする
               [ -n "$SITE" ] && args+=(--site "$SITE")
+              [ -n "$BASE" ] && [ -n "${OPENMETADATA_URL:-}" ] && args+=(--contracts)
               python3 -I tests/check_dataproducts.py "${args[@]}" 2>&1 | tee /tmp/check.log
               rc=${PIPESTATUS[0]}
               tail -2 /tmp/check.log | head -1 | tr -d '\n' > "$(results.summary.path)"

@@ -354,7 +354,15 @@ def blocks_site(where, keep):
     return p is None or p in keep
 
 
-def evaluate(root, repo_root, base, strict=True, site=None):
+REMOVAL_MARKS = ("項目が削除された", "スキーマが削除された")
+
+
+def removals(changes):
+    """項目の削除と改名 (G-02)。人の判断では通さず、止める。必要なら、新しい版を並行して公開する"""
+    return [c for c in changes if c["kind"] == "schema" and c["severity"] == "breaking" and any(m in c["message"] for m in REMOVAL_MARKS)]
+
+
+def evaluate(root, repo_root, base, strict=True, site=None, contracts=None):
     """→ 判定の結果 (dict)。git が使えない・base が無いときは、GateError"""
     root = Path(root)
     if not base:
@@ -404,11 +412,20 @@ def evaluate(root, repo_root, base, strict=True, site=None):
         elif perr:
             level = "blocked"
             reasons = [f"検査のエラー [{r[1]}] {r[2]}: {r[3]}"[:240] for r in perr[:5]]
+        elif removals(changes):
+            level = "blocked"
+            reasons = [f"{c['where']}: {c['message']} (公開できません。新しい版を並行して公開します)" for c in removals(changes)][:8]
         elif any(SEV_ORDER[c["severity"]] >= 1 for c in changes):
             level = "manual"
             reasons = [f"{c['where']}: {c['message']}" for c in changes if SEV_ORDER[c["severity"]] >= 1][:8]
         else:
             level, reasons = "auto", []
+        # G-01: 変更して公開するプロダクトに、契約・所有者・品質条件があるか
+        if contracts and exists and level != "unchanged":
+            lack = contracts(p)
+            if lack:
+                reasons = [f"契約の検査: {m}" for m in lack] + (reasons if level == "blocked" else [])
+                level = "blocked"
         result["products"][p] = {
             "level": level, "release_ok": level in ("auto", "unchanged"), "reasons": reasons,
             "changes": changes, "impact": impacted(p, changes, head_iface, head["copies"]) if level != "unchanged" else [],

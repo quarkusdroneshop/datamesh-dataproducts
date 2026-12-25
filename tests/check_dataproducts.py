@@ -981,6 +981,8 @@ def main():
     ap.add_argument("--release-gate", default=None, metavar="DIR",
                     help="リリース可否を判定して、DIR/release-gate.json (と、DIR/release-decision) に書く。--base が必要。"
                          "判定の結果 (blocked など) では、終了コードを変えない (検査のエラーだけが、失敗)")
+    ap.add_argument("--contracts", action="store_true",
+                    help="リリースの判定で、OpenMetadata の契約・所有者・品質条件も確かめる (G-01)。環境変数 OPENMETADATA_URL / OPENMETADATA_TOKEN を使う")
     ap.add_argument("--site", default=None, help="このサイトに配備するプロダクトだけを、リリースの判定と、Pipeline を止める条件の対象にする (例: asite)。"
                     "検査は、全プロダクトに行い、別のサイトのプロダクトのエラーは、止めずに、記録だけ残す。プロダクトに分けられないエラー (共通) は、止める")
     a = ap.parse_args()
@@ -988,7 +990,14 @@ def main():
     if a.release_gate:
         import dp_gate
         try:
-            gate = dp_gate.evaluate(a.root, a.repo_root, a.base, a.strict, a.site)
+            contracts = None
+            if a.contracts:
+                import dp_contract
+                url = os.environ.get("OPENMETADATA_URL", "")
+                if not url:
+                    raise dp_gate.GateError("--contracts には、OPENMETADATA_URL が必要です")
+                contracts = dp_contract.checker(a.root, url, os.environ.get("OPENMETADATA_TOKEN", ""))
+            gate = dp_gate.evaluate(a.root, a.repo_root, a.base, a.strict, a.site, contracts)
         except dp_gate.GateError as e:
             # 比べられないときは、安全側 (blocked) にする。自動の Sync を、させない
             print(f"リリース可否: 判定できません ({e}) → blocked")
