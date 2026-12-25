@@ -115,7 +115,7 @@ class TestExisting(Base):
 class TestTypes(Base):
     def test_bigint_vs_int(self):
         self.assertDetects("型が違います", lambda t: t.edit(
-            "dataproduct/dataproduct-customer-360/flink/customer-360-job.sql", "    totalOrders     BIGINT,", "    totalOrders     INT,"))
+            "dataproduct/dataproduct-customer-360/flink/customer-360-job.sql", "    totalOrders     BIGINT NOT NULL,", "    totalOrders     INT NOT NULL,"))
 
     def test_decimal_scale(self):
         self.assertDetects("DECIMAL の桁が違います", lambda t: t.edit(
@@ -269,7 +269,7 @@ class TestReport(Base):
         self.assertIn("dataproduct-customer-360", page)
 
     def test_report_lists_errors(self):
-        self.t.edit("dataproduct/dataproduct-customer-360/flink/customer-360-job.sql", "    totalOrders     BIGINT,", "    totalOrders     INT,")
+        self.t.edit("dataproduct/dataproduct-customer-360/flink/customer-360-job.sql", "    totalOrders     BIGINT NOT NULL,", "    totalOrders     INT NOT NULL,")
         out = self.t.tmp / "report"
         log = self.t.tmp / "self-test.log"
         log.write_text("Ran 3 tests in 0.1s\n\nOK\n", encoding="utf-8")

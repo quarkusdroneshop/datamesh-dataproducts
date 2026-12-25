@@ -42,13 +42,13 @@ CREATE TABLE order_events_src (
 );
 
 CREATE TABLE customer_360 (
-    customerName    STRING,
+    customerName    STRING NOT NULL,
     loyaltyMemberId STRING,
     lastLocation    STRING,
     lastOrderId     STRING,
     lastOrderAt     TIMESTAMP(3),
-    totalOrders     BIGINT,
-    updatedAt       TIMESTAMP(3),
+    totalOrders     BIGINT NOT NULL,
+    updatedAt       TIMESTAMP(3) NOT NULL,
     PRIMARY KEY (customerName) NOT ENFORCED
 ) WITH (
     'connector' = 'upsert-kafka',
@@ -57,7 +57,10 @@ CREATE TABLE customer_360 (
     'key.format' = 'raw',
     'value.format' = 'avro-confluent',
     'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v7',
-    'value.avro-confluent.subject' = 'customer-360-value'
+    'value.avro-confluent.subject' = 'customer-360-value',
+    -- 登録済みのスキーマ (schema/customer-360.avsc) を指定する。指定しないと、Flink が作るスキーマの名前と型が違い、
+    -- 非互換で失敗する。列の NOT NULL も、スキーマと一致させる。
+    'value.avro-confluent.schema' = '{"type":"record","name":"Customer360","namespace":"io.quarkusdroneshop.dataproducts.customer360","doc":"dataproduct-order-events (Aサイト/Bサイト双方のイベントを統合したハブ) のみを入力とする顧客統合プロファイル。customerName を統合キーとする (loyaltyMemberId は未入力の場合が多いため)。","fields":[{"name":"customerName","type":"string","doc":"統合キー。注文の lineItem.name (注文者名)。"},{"name":"loyaltyMemberId","type":["null","string"],"default":null},{"name":"lastLocation","type":["null","string"],"default":null},{"name":"lastOrderId","type":["null","string"],"default":null},{"name":"lastOrderAt","type":["null",{"type":"long","logicalType":"timestamp-millis"}],"default":null},{"name":"totalOrders","type":"long","default":0},{"name":"updatedAt","type":{"type":"long","logicalType":"timestamp-millis"}}]}'
 );
 
 -- ORDER_PLACED イベントが来るたびに customerName ごとの統合プロファイルを
