@@ -27,7 +27,7 @@ NAMESPACE = "quarkusdroneshop-demo"
 
 # サイトごとの値。ocpdeploy.sh の dataproducts_submit_flink_jobs の case 文と、同じ (そちらが、元)
 SITES = {
-    "asite": {"ORDERS_IN_TOPIC": "orders-in", "ORDERS_UP_TOPIC": "shop-bsite.orders-up", "EIGHTY_SIX_TOPIC": "shop-bsite.eighty-six",
+    "asite": {"ORDERS_IN_TOPIC": "orders-in", "ORDERS_UP_TOPIC": "orders-up", "EIGHTY_SIX_TOPIC": "shop-bsite.eighty-six",
               "ORDER_EVENTS_TOPIC": "dataproduct-order-events", "INVENTORY_EVENTS_TOPIC": "dataproduct-inventory-events"},
     "bsite": {"ORDERS_IN_TOPIC": "shop-asite.orders-in", "ORDERS_UP_TOPIC": "orders-up", "EIGHTY_SIX_TOPIC": "eighty-six",
               "ORDER_EVENTS_TOPIC": "shop-asite.dataproduct-order-events", "INVENTORY_EVENTS_TOPIC": "dataproduct-inventory-events"},

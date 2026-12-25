@@ -15,5 +15,5 @@ configMapGenerator:
       - ICEBERG_REST_CATALOG_URL=http://dataproducts-lakekeeper:8181/catalog
       - INVENTORY_EVENTS_TOPIC=dataproduct-inventory-events
       - ORDERS_IN_TOPIC=orders-in
-      - ORDERS_UP_TOPIC=shop-bsite.orders-up
+      - ORDERS_UP_TOPIC=orders-up
       - ORDER_EVENTS_TOPIC=dataproduct-order-events
