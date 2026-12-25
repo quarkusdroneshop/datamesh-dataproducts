@@ -17,10 +17,12 @@ spec:
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic
 metadata:
-  name: inventory_turnover
+  # リソース名に "_" は使えないので、実際のトピック名は spec.topicName で指定する
+  name: inventory-turnover
   namespace: quarkusdroneshop-demo
   labels:
     strimzi.io/cluster: shop-cluster
 spec:
+  topicName: inventory_turnover
   partitions: 10
   replicas: 3
