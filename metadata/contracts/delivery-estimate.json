@@ -20,7 +20,22 @@
     ]
   },
   "owners": [],
+  "security": {
+    "dataClassification": "INTERNAL",
+    "policies": [
+      {
+        "accessPolicy": "internal-read-only",
+        "identities": [
+          "production"
+        ]
+      }
+    ]
+  },
   "sla": {
     "timezone": "GMT+00:00 (Europe/London)"
+  },
+  "termsOfUse": {
+    "content": "## 利用規約\n\n1. ほかのドメインは、production-control の内部の DB やトピックを直接使わず、本データプロダクト (dataproduct-delivery-estimate) を参照すること。\n2. 利用するドメインは、利用の目的を添えて利用申請をし、所有ドメインの承認を得ること。\n3. データの二次利用は、事前に所有チーム (production) の承認を得ること。\n4. 本契約に違反した場合、データへのアクセスを停止することがある。\n\n## データ品質期待値\n\n- キー (whiteQty, redQty) が欠けていない\n- 数量は 0 以上\n- expiresAt は calculatedAt より後\n- acceptable が true なら earliestDueAt がある",
+    "inherited": false
   }
 }
