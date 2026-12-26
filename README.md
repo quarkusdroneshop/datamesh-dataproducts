@@ -73,6 +73,21 @@ kafka-connect/  Debezium 用 Kafka Connect のイメージ
 
 依存関係: OrderEvents(ハブ) → Real-time Sales Trends / Assembly Order Work / Assembly Line / Assembly Lead Time / Customer 360。Dataproduct Inventory Event(独立) → Inventory Analytics(+ OrderEvents) / Assembly Order Work。
 
+### アプリが直接発行するデータプロダクト
+
+生産管理と工場の方式で使います。アプリがトピック `dataproduct-<名前>` に直接書き、Flink ジョブはありません。
+
+| データプロダクト | 発行するアプリ | 内容 |
+|---|---|---|
+| [Parts Catalog](dataproduct/dataproduct-parts-catalog/README.md) | production-control | 部品と組み合わせの条件 |
+| [Parts Stock](dataproduct/dataproduct-parts-stock/README.md) | inventory | オプション部品の在庫 |
+| [Delivery Estimate](dataproduct/dataproduct-delivery-estimate/README.md) | production-control | 納期の見込み |
+| [Production Plan](dataproduct/dataproduct-production-plan/README.md) | production-control | 指図ごとの生産計画 |
+| [Production Result](dataproduct/dataproduct-production-result/README.md) | production-control | 指図ごとの生産実績 |
+| [Process Progress](dataproduct/dataproduct-process-progress/README.md) | factory | 工程の開始・完了・失敗 |
+| [Equipment Status](dataproduct/dataproduct-equipment-status/README.md) | factory | 設備の状態 |
+| [Warehouse Stock](dataproduct/dataproduct-warehouse-stock/README.md) | factory | 倉庫の棚ごとの在庫 |
+
 新しい Topic のデータプロダクト化は、Developer Hub → Datamesh Console の承認 → ブランチ `dataproduct/<名前>` の検査 → ArgoCD の Sync の順で進める (`datamesh-console/README.md`、`docs/onboarding-release-design.md`)。
 
 ## ガバナンス・カタログ連携
