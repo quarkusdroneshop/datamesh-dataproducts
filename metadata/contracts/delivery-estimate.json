@@ -35,7 +35,7 @@
     "timezone": "GMT+00:00 (Europe/London)"
   },
   "termsOfUse": {
-    "content": "## 利用規約\n\n1. ほかのドメインは、production-control の内部の DB やトピックを直接使わず、本データプロダクト (dataproduct-delivery-estimate) を参照すること。\n2. 利用するドメインは、利用の目的を添えて利用申請をし、所有ドメインの承認を得ること。\n3. データの二次利用は、事前に所有チーム (production) の承認を得ること。\n4. 本契約に違反した場合、データへのアクセスを停止することがある。\n\n## データ品質期待値\n\n- キー (whiteQty, redQty) が欠けていない\n- 数量は 0 以上\n- expiresAt は calculatedAt より後\n- acceptable が true なら earliestDueAt がある",
+    "content": "## 利用規約\n\n1. ほかのドメインは、production-control の内部の DB やトピックを直接使わず、本データプロダクト (dataproduct-delivery-estimate) を参照すること。\n2. 利用するドメインは、利用の目的を添えて利用申請をし、所有ドメインの承認を得ること。\n3. データの二次利用は、事前に所有チーム (production) の承認を得ること。\n4. 本契約に違反した場合、データへのアクセスを停止することがある。\n\n## データ品質期待値\n\n- キー (whiteQty, redQty) が欠けていない\n- 数量は 0 以上\n- expiresAt は calculatedAt より後\n- acceptable が true なら earliestDueAt がある\n\n## 鮮度と保持\n\n- 鮮度の目標 (仮): 計画の変更から5秒。保証ではない。\n- 保持: キーごとの最新の値をトピックに残す。",
     "inherited": false
   }
 }
