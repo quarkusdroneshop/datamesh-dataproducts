@@ -1,0 +1,26 @@
+{
+  "description": "注文の段階、納期の見込み、配送の状態 (counter が発行)。",
+  "displayName": "order-tracking データ契約",
+  "name": "order-tracking-contract",
+  "security": {
+    "dataClassification": "INTERNAL",
+    "policies": [
+      {
+        "accessPolicy": "internal-read-only",
+        "identities": [
+          "sales"
+        ]
+      }
+    ]
+  },
+  "sla": {
+    "retention": {
+      "period": 7,
+      "unit": "day"
+    }
+  },
+  "termsOfUse": {
+    "content": "## 利用規約\n\n1. ほかのドメインは、counter の内部の DB やトピックを直接使わず、本データプロダクト (dataproduct-order-tracking) を参照すること。\n2. 利用するドメインは、利用の目的を添えて利用申請をし、所有ドメインの承認を得ること。\n3. データの二次利用は、事前に所有チーム (sales) の承認を得ること。\n4. 本契約に違反した場合、データへのアクセスを停止することがある。\n\n## 鮮度と保持\n\n- 鮮度の目標 (仮): 5秒。保証ではない。\n- 読み直せる期間: トピックに7日間。",
+    "inherited": false
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "description": "回答した納期と実際の完了の差、工程ごとの所要時間 (明細ごと)。",
+  "displayName": "delivery-performance データ契約",
+  "name": "delivery-performance-contract",
+  "security": {
+    "dataClassification": "INTERNAL",
+    "policies": [
+      {
+        "accessPolicy": "internal-read-only",
+        "identities": [
+          "production"
+        ]
+      }
+    ]
+  },
+  "termsOfUse": {
+    "content": "## 利用規約\n\n1. ほかのドメインは、元になるデータプロダクトから同じ集計を作り直さず、本データプロダクト (dataproduct-delivery-performance) を参照すること。\n2. 利用するドメインは、利用の目的を添えて利用申請をし、所有ドメインの承認を得ること。\n3. データの二次利用は、事前に所有チーム (production) の承認を得ること。\n4. 本契約に違反した場合、データへのアクセスを停止することがある。\n\n## 鮮度と保持\n\n- 保持: キーごとの最新の値をトピックに残す。履歴は Iceberg (delivery_performance_history)。",
+    "inherited": false
+  }
+}
