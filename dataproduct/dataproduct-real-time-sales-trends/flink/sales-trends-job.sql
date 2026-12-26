@@ -105,7 +105,7 @@ SELECT
     window_start                           AS windowStart,
     window_end                             AS windowEnd,
     COUNT(*)                               AS orderCount,
-    CAST(SUM(lineItem.price) AS DECIMAL(12,2)) AS revenue,
+    CAST(COALESCE(SUM(lineItem.price), 0) AS DECIMAL(12,2)) AS revenue,
     lineItem.assemblyLine                  AS assemblyLine,
     location                               AS location
 FROM TABLE(
@@ -125,7 +125,7 @@ SELECT
     window_start                           AS windowStart,
     window_end                             AS windowEnd,
     COUNT(*)                               AS orderCount,
-    CAST(SUM(lineItem.price) AS DECIMAL(12,2)) AS revenue,
+    CAST(COALESCE(SUM(lineItem.price), 0) AS DECIMAL(12,2)) AS revenue,
     lineItem.assemblyLine                  AS assemblyLine,
     location                               AS location
 FROM TABLE(
@@ -199,7 +199,7 @@ SELECT
     window_start,
     window_end,
     CAST(COUNT(*) AS BIGINT)                   AS order_count,
-    CAST(SUM(lineItem.price) AS DECIMAL(12,2)) AS revenue,
+    CAST(COALESCE(SUM(lineItem.price), 0) AS DECIMAL(12,2)) AS revenue,
     lineItem.assemblyLine                      AS assembly_line,
     location
 FROM TABLE(
@@ -216,7 +216,7 @@ SELECT
     window_start,
     window_end,
     CAST(COUNT(*) AS BIGINT)                   AS order_count,
-    CAST(SUM(lineItem.price) AS DECIMAL(12,2)) AS revenue,
+    CAST(COALESCE(SUM(lineItem.price), 0) AS DECIMAL(12,2)) AS revenue,
     lineItem.assemblyLine                      AS assembly_line,
     location
 FROM TABLE(

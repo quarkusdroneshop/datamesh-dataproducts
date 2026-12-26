@@ -372,7 +372,28 @@ SELECT
         u.item,
         -- 名前は orders-in から取る。orders-up の名前は、振り分けで仮名になっていることがある
         CASE WHEN COALESCE(oi.qdca10LineItems[1].name, oi.qdca10proLineItems[1].name) IS NULL OR COALESCE(oi.qdca10LineItems[1].name, oi.qdca10proLineItems[1].name) = '' THEN COALESCE(oi.qdca10LineItems[1].name, oi.qdca10proLineItems[1].name) ELSE CONCAT('anon-', SUBSTRING(SHA256(CONCAT('${PSEUDONYM_SECRET}', COALESCE(oi.qdca10LineItems[1].name, oi.qdca10proLineItems[1].name))), 1, 16)) END,
-        CAST(NULL AS DECIMAL(10,2)),
+        -- 金額は、受付の明細 (itemId = lineItemId) から取る。orders-up には金額がない。1 注文は 9 明細まで
+        CASE
+            WHEN oi.qdca10LineItems[1].itemId = u.lineItemId THEN oi.qdca10LineItems[1].price
+            WHEN oi.qdca10LineItems[2].itemId = u.lineItemId THEN oi.qdca10LineItems[2].price
+            WHEN oi.qdca10LineItems[3].itemId = u.lineItemId THEN oi.qdca10LineItems[3].price
+            WHEN oi.qdca10LineItems[4].itemId = u.lineItemId THEN oi.qdca10LineItems[4].price
+            WHEN oi.qdca10LineItems[5].itemId = u.lineItemId THEN oi.qdca10LineItems[5].price
+            WHEN oi.qdca10LineItems[6].itemId = u.lineItemId THEN oi.qdca10LineItems[6].price
+            WHEN oi.qdca10LineItems[7].itemId = u.lineItemId THEN oi.qdca10LineItems[7].price
+            WHEN oi.qdca10LineItems[8].itemId = u.lineItemId THEN oi.qdca10LineItems[8].price
+            WHEN oi.qdca10LineItems[9].itemId = u.lineItemId THEN oi.qdca10LineItems[9].price
+            WHEN oi.qdca10proLineItems[1].itemId = u.lineItemId THEN oi.qdca10proLineItems[1].price
+            WHEN oi.qdca10proLineItems[2].itemId = u.lineItemId THEN oi.qdca10proLineItems[2].price
+            WHEN oi.qdca10proLineItems[3].itemId = u.lineItemId THEN oi.qdca10proLineItems[3].price
+            WHEN oi.qdca10proLineItems[4].itemId = u.lineItemId THEN oi.qdca10proLineItems[4].price
+            WHEN oi.qdca10proLineItems[5].itemId = u.lineItemId THEN oi.qdca10proLineItems[5].price
+            WHEN oi.qdca10proLineItems[6].itemId = u.lineItemId THEN oi.qdca10proLineItems[6].price
+            WHEN oi.qdca10proLineItems[7].itemId = u.lineItemId THEN oi.qdca10proLineItems[7].price
+            WHEN oi.qdca10proLineItems[8].itemId = u.lineItemId THEN oi.qdca10proLineItems[8].price
+            WHEN oi.qdca10proLineItems[9].itemId = u.lineItemId THEN oi.qdca10proLineItems[9].price
+            ELSE CAST(NULL AS DECIMAL(10,2))
+        END,
         'FULFILLED',
         CASE
             WHEN u.madeBy LIKE 'qdca10pro%' THEN 'QDCA10PRO'
