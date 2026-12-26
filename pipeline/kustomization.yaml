@@ -5,3 +5,4 @@ resources:
   - release-pipeline.yaml
   - release-task.yaml
   - onboarding-pipeline.yaml
+  - report-refresh.yaml

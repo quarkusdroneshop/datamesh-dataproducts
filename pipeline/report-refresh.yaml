@@ -1,0 +1,105 @@
+# main が更新されたら、検査の Pipeline を起動して、テストレポートを作り直す。
+# GitHub の Webhook は使わず、クラスタの中から 2 分ごとに main の版を見る (サンドボックスの URL が変わっても、設定が要らない)。
+# 起動するのは検査だけ (AUTO_RELEASE は既定の false)。SITE は、直近の実行の値を引き継ぐ。
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: dataproducts-report-refresh
+  namespace: quarkusdroneshop-cicd
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: dataproducts-report-refresh
+  namespace: quarkusdroneshop-cicd
+rules:
+  - apiGroups: ["tekton.dev"]
+    resources: ["pipelineruns"]
+    verbs: ["get", "list", "create", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: dataproducts-report-refresh
+  namespace: quarkusdroneshop-cicd
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: dataproducts-report-refresh
+subjects:
+  - kind: ServiceAccount
+    name: dataproducts-report-refresh
+    namespace: quarkusdroneshop-cicd
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: dataproducts-report-refresh
+  namespace: quarkusdroneshop-cicd
+  labels:
+    app: datamesh-dataproducts
+    app.kubernetes.io/part-of: quarkusdroneshop
+spec:
+  schedule: "*/2 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 100
+      template:
+        spec:
+          serviceAccountName: dataproducts-report-refresh
+          restartPolicy: Never
+          containers:
+            - name: poll
+              image: image-registry.openshift-image-registry.svc:5000/openshift/cli:latest
+              env:
+                - { name: GIT_URL, value: "https://github.com/nmushino/datamesh-dataproducts" }
+                - { name: GIT_BRANCH, value: main }
+                - { name: KEEP_RUNS, value: "3" }
+              command: ["/bin/bash", "-c"]
+              args:
+                - |
+                  set -euo pipefail
+                  PIPELINE=release-datamesh-dataproducts
+                  SELECT="tekton.dev/pipeline=$PIPELINE"
+                  rev=$(curl -fsS --max-time 30 "$GIT_URL.git/info/refs?service=git-upload-pack" | tr '\0' '\n' \
+                    | sed -nE "s#^[0-9a-f]{4}([0-9a-f]{40}) refs/heads/$GIT_BRANCH\$#\1#p")
+                  [ -n "$rev" ] || { echo "$GIT_BRANCH の版が読めません: $GIT_URL"; exit 1; }
+                  # 同じ版で実行済み (失敗も含む) なら、何もしない
+                  done_runs=$(oc get pipelinerun -l "$SELECT,quarkusdroneshop.io/git-revision=$rev" -o name)
+                  [ -z "$done_runs" ] || { echo "変更なし: $rev"; exit 0; }
+                  status=$(oc get pipelinerun -l "$SELECT" -o jsonpath='{range .items[*]}{.status.conditions[0].status}{"\n"}{end}')
+                  if grep -q Unknown <<<"$status"; then echo "実行中のため、次の回に回します"; exit 0; fi
+                  site=$(oc get pipelinerun -l "$SELECT" --sort-by=.metadata.creationTimestamp \
+                    -o jsonpath='{range .items[*]}{.spec.params[?(@.name=="SITE")].value}{"\n"}{end}' | tail -n 1)
+                  oc create -f - <<YAML
+                  apiVersion: tekton.dev/v1
+                  kind: PipelineRun
+                  metadata:
+                    generateName: $PIPELINE-auto-
+                    labels:
+                      app: datamesh-dataproducts
+                      tekton.dev/pipeline: $PIPELINE
+                      quarkusdroneshop.io/trigger: git-poll
+                      quarkusdroneshop.io/git-revision: "$rev"
+                  spec:
+                    pipelineRef:
+                      name: $PIPELINE
+                    params:
+                      - {name: GIT_REVISION, value: "$GIT_BRANCH"}
+                      - {name: SITE, value: "$site"}
+                    workspaces:
+                      - name: shared-workspace
+                        volumeClaimTemplate:
+                          spec:
+                            accessModes: [ReadWriteOnce]
+                            resources:
+                              requests:
+                                storage: 1Gi
+                  YAML
+                  # 自動で起動した実行は、新しいものだけ残す (PVC も一緒に消える)
+                  oc get pipelinerun -l quarkusdroneshop.io/trigger=git-poll --sort-by=.metadata.creationTimestamp -o name \
+                    | head -n "-$KEEP_RUNS" | xargs -r oc delete
