@@ -1,0 +1,20 @@
+# 生成: release/gen_deploy.py。bsite の値 (ocpdeploy.sh の dataproducts_submit_flink_jobs と、同じ)。
+# order-events は、A のミラーから読むので、A の Registry URL (ORDER_EVENTS_REGISTRY_URL) を入れてある。Sandbox を作り直したら、再生成する。
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: quarkusdroneshop-demo
+resources:
+  - ../../../dataproduct/dataproduct-delivery-performance
+generatorOptions:
+  disableNameSuffixHash: true      # Job が、名前で参照する (値が変わっても、Sync で Job が、作り直される)
+configMapGenerator:
+  - name: delivery-performance-site-env
+    literals:
+      - EIGHTY_SIX_TOPIC=eighty-six
+      - FLINK_REST_HOST=dataproducts-flink-rest
+      - ICEBERG_REST_CATALOG_URL=http://dataproducts-lakekeeper:8181/catalog
+      - INVENTORY_EVENTS_TOPIC=dataproduct-inventory-events
+      - ORDERS_IN_TOPIC=shop-asite.orders-in
+      - ORDERS_UP_TOPIC=orders-up
+      - ORDER_EVENTS_REGISTRY_URL=http://droneshop-apicurioregistry-kafkasql.quarkusdroneshop-demo.router-default.apps.ocp.rsghw.sandbox3304.opentlc.com
+      - ORDER_EVENTS_TOPIC=shop-asite.dataproduct-order-events

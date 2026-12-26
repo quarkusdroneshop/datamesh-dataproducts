@@ -1,0 +1,65 @@
+{
+  "type": "record",
+  "name": "DeliveryPerformance",
+  "namespace": "io.quarkusdroneshop.dataproducts.deliveryperformance",
+  "fields": [
+    {
+      "name": "lineItemId",
+      "type": "string"
+    },
+    {
+      "name": "orderId",
+      "type": "string"
+    },
+    {
+      "name": "item",
+      "type": [
+        "null",
+        "string"
+      ],
+      "default": null
+    },
+    {
+      "name": "deliveryOption",
+      "type": [
+        "null",
+        "string"
+      ],
+      "default": null
+    },
+    {
+      "name": "promisedDueAt",
+      "type": {
+        "type": "long",
+        "logicalType": "timestamp-millis"
+      }
+    },
+    {
+      "name": "completedAt",
+      "type": {
+        "type": "long",
+        "logicalType": "timestamp-millis"
+      }
+    },
+    {
+      "name": "delaySeconds",
+      "type": "long"
+    },
+    {
+      "name": "processSeconds",
+      "type": [
+        "null",
+        "string"
+      ],
+      "default": null
+    },
+    {
+      "name": "attempts",
+      "type": "long"
+    },
+    {
+      "name": "simulated",
+      "type": "boolean"
+    }
+  ]
+}

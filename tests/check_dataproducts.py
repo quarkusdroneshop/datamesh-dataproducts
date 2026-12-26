@@ -44,7 +44,8 @@ DERIVED_TABLES = {"component_stock_current"}
 # アプリのトピックを足したり、変えたりしたら、ここも直す (サイトごとの接頭辞 shop-asite. などは、取り除いて比べる)
 VAR_TOPICS = {"${ORDER_EVENTS_TOPIC}": "dataproduct-order-events", "${INVENTORY_EVENTS_TOPIC}": "dataproduct-inventory-events"}
 APP_TOPICS_PRODUCED = {"${ORDERS_IN_TOPIC}", "${ORDERS_UP_TOPIC}", "${EIGHTY_SIX_TOPIC}",
-                       "inventory-out", "dataproduct-component-stock-decrement"}
+                       "inventory-out", "dataproduct-component-stock-decrement",
+                       "dataproduct-production-result", "dataproduct-process-progress"}
 APP_TOPICS_CONSUMED = {"dataproduct-sales-trends-5m", "dataproduct-sales-trends-daily",
                        "dataproduct-assembly-lead-time-qdca10", "dataproduct-assembly-lead-time-qdca10pro",
                        "inventory_turnover", "dataproduct-stockout-risk", "dataproduct-customer-360",
