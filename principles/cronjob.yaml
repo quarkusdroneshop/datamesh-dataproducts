@@ -1,0 +1,46 @@
+# 原則1、2の巡回 (1 日 1 回)。公開リポジトリを取得して、principles/check.py を実行する。認証情報もクラスターの権限も使わない。
+# 違反があれば Job が失敗する。結果は Pod のログで見る:
+#   oc logs -n ai-agent-platform job/<Job 名>
+# 適用: oc apply -f principles/cronjob.yaml -n ai-agent-platform
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: datamesh-principle-check
+  labels: {app: datamesh-principle-check}
+spec:
+  schedule: "0 6 * * *"
+  timeZone: Asia/Tokyo
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 7
+  failedJobsHistoryLimit: 7
+  jobTemplate:
+    spec:
+      backoffLimit: 0          # 違反は、やり直しても変わらない
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          labels: {app: datamesh-principle-check}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          containers:
+            - name: check
+              image: image-registry.openshift-image-registry.svc:5000/openshift/python:3.12-ubi9
+              command: ["/bin/bash", "-c"]
+              args:
+                - |
+                  set -eu
+                  cd "$(mktemp -d)"
+                  clone() { git clone -q --depth 1 "https://github.com/$1.git" "$2" || echo "取得できません: $1"; }
+                  clone nmushino/datamesh-console datamesh-console
+                  clone quarkusdroneshop/datamesh-dataproducts datamesh-dataproducts
+                  for app in web counter qdca10 qdca10pro inventory homeoffice homeoffice-ui production-control factory; do
+                    clone "quarkusdroneshop/quarkusdroneshop-$app" "quarkusdroneshop-$app"
+                  done
+                  python3 datamesh-dataproducts/principles/check.py --repos .
+              resources:
+                requests: {cpu: 50m, memory: 128Mi}
+                limits: {memory: 512Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities: {drop: ["ALL"]}
