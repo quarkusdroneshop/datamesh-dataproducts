@@ -108,6 +108,13 @@ spec:
               - name: SITE
                 value: $(params.SITE)
               # 契約の検査 (G-01)。Secret がなければ、検査しない
+              # 止めた変更を Datamesh Console に知らせる (F-26)。Secret がなければ、知らせない
+              - name: CONSOLE_URL
+                valueFrom: {secretKeyRef: {name: approval-flow-endpoint, key: url, optional: true}}
+              - name: CONSOLE_TOKEN
+                valueFrom: {secretKeyRef: {name: approval-flow-endpoint, key: token, optional: true}}
+              - name: PIPELINERUN_NAME
+                value: $(context.pipelineRun.name)
               - name: OPENMETADATA_URL
                 valueFrom: {secretKeyRef: {name: dataproducts-om-gate, key: url, optional: true}}
               - name: OPENMETADATA_TOKEN
@@ -133,6 +140,7 @@ spec:
               tail -2 /tmp/check.log | head -1 | tr -d '\n' > "$(results.summary.path)"
               if [ -f target/test-report/release-decision ]; then tr -d '\n' < target/test-report/release-decision > "$(results.release-decision.path)"; else printf none > "$(results.release-decision.path)"; fi
               grep '^リリース可否' /tmp/check.log || true
+              [ -f target/test-report/release-gate.json ] && python3 -I tests/notify_blocked.py target/test-report/release-gate.json
               if [ "$st" -ne 0 ]; then echo "検査自体のテストが、失敗しました (検査を信用できません)"; exit 1; fi
               exit "$rc"
 
