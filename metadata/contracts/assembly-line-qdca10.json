@@ -1,0 +1,76 @@
+{
+  "description": "Assembly Line QDCA10データプロダクトに関するデータ契約書です。\n\n**2026-07-28 修正**: 本契約(データプロダクト単位)には元々、対象テーブル/トピック個別の列(lead_time_seconds/item_id等)を参照するsemanticsルールが誤って重複設定されていました。データプロダクトエンティティ自体にはこれらの列が存在しないため恒久的にFailedとなっていたもので、実際のデータ品質検証は個別テーブル/トピック契約(同名&#43;サフィックス)側で正しく実施され成功しています。重複かつ評価不能なルールのため削除しました。",
+  "displayName": "Assembly Line QDCA10 データ契約",
+  "entity": {
+    "description": "QDCA10 ドメインサービスが発行する組立完了通知(orders-upトピック)を、正式なデータプロダクトとしてガバナンス対象に位置づけたものです(旧名: Assembly Result QDCA10)。\n\n## 契約内容\n- SLAティア: SILVER\n- 可用性: 99.5%\n- レスポンスタイム: 1000ms以内\n- データ鮮度: 5分以内\n- データ品質スコア: 95点以上\n\n## データ資産\n- Kafkaトピック: orders-up(スキーマ登録によるガバナンス対象。Apicurio subject: orders-up-event-value)\n\n## 入出力ポート\n- 出力: orders-up(Kafka)。プロデューサはQDCA10のJavaサービス(quarkusdroneshop-qdca10)\n\n## 利用条件\n- プロデューサ側のドメインロジック・発行コードは変更しない。スキーマ登録によるガバナンスのみを追加対象とする\n- orders-upは現状JSONで発行されており、Avroスキーマは今回まだenforceされない",
+    "displayName": "Assembly Line QDCA10",
+    "fullyQualifiedName": "assembly-line-qdca10",
+    "name": "assembly-line-qdca10",
+    "type": "dataProduct"
+  },
+  "entityStatus": "Unprocessed",
+  "fullyQualifiedName": "assembly-line-qdca10.dataContract_assembly-line-qdca10-contract",
+  "inherited": false,
+  "name": "assembly-line-qdca10-contract",
+  "owners": [],
+  "security": {
+    "dataClassification": "INTERNAL",
+    "policies": [
+      {
+        "accessPolicy": "internal-read-only",
+        "identities": [
+          "Team B"
+        ]
+      }
+    ]
+  },
+  "semantics": [
+    {
+      "description": "オーナーが設定されている: データプロダクトにオーナー (チームまたはユーザー) が設定されていること",
+      "enabled": true,
+      "ignoredEntities": [],
+      "inherited": false,
+      "name": "owner-is-set",
+      "provider": "user",
+      "rule": "{\"!!\": [{\"var\": \"owners\"}]}"
+    },
+    {
+      "description": "説明が設定されている: データプロダクトに説明文が設定されていること",
+      "enabled": true,
+      "ignoredEntities": [],
+      "inherited": false,
+      "name": "description-is-set",
+      "provider": "user",
+      "rule": "{\"!!\": [{\"var\": \"description\"}]}"
+    },
+    {
+      "description": "ドメインが設定されている: データプロダクトがドメインに所属していること",
+      "enabled": true,
+      "ignoredEntities": [],
+      "inherited": false,
+      "name": "domain-is-set",
+      "provider": "user",
+      "rule": "{\"!!\": [{\"var\": \"domains\"}]}"
+    }
+  ],
+  "sla": {
+    "availabilityTime": "99.5%",
+    "maxLatency": {
+      "unit": "minute",
+      "value": 5
+    },
+    "refreshFrequency": {
+      "interval": 1,
+      "unit": "hour"
+    },
+    "retention": {
+      "period": 180,
+      "unit": "day"
+    },
+    "timezone": "GMT+09:00 (Asia/Tokyo)"
+  },
+  "termsOfUse": {
+    "content": "## 利用規約\n\n1. プロデューサはQDCA10のJavaサービス(quarkusdroneshop-qdca10)です。ドメインロジックは変更しません。\n2. 本データプロダクトはスキーマガバナンスのみを提供します。\n3. データの二次利用は事前にデータオーナー(admin)の承認を得ること。\n\n## データ品質期待値\n\n- orderId: NULL禁止\n- orderStatus定義済みの値のみ",
+    "inherited": false
+  }
+}

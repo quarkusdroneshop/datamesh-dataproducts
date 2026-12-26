@@ -1,0 +1,81 @@
+{
+  "description": "Assembly Lead Time QDCA10データプロダクトに関するデータ契約書です。\n\n**2026-07-27 調査メモ**: 本契約が継続的にFailedとなる根本原因は、(1) Trino接続不可(解消済み)、(2) semanticsルールが実データSQLではなくメタデータJSON Logic評価である設計上の制約、(3) 最終的にqdca10-lead-time-flinkパイプライン自体が長期間停止していたこと(解消済み、v6として再構築)、(4) パイプライン復旧後も、PLACEDイベントにitemIdが採番されていないためJOINが0件になるというアプリケーション側のデータモデル制約、の複合要因です。詳細はdataproducts-trino.iceberg.dataproducts.qdca10_lead_timeテーブルの説明を参照してください。\n\n**2026-07-28 修正**: 本契約(データプロダクト単位)には元々、対象テーブル/トピック個別の列(lead_time_seconds/item_id等)を参照するsemanticsルールが誤って重複設定されていました。データプロダクトエンティティ自体にはこれらの列が存在しないため恒久的にFailedとなっていたもので、実際のデータ品質検証は個別テーブル/トピック契約(同名&#43;サフィックス)側で正しく実施され成功しています。重複かつ評価不能なルールのため削除しました。",
+  "displayName": "Assembly Lead Time QDCA10 データ契約",
+  "entity": {
+    "description": "OrderEvents の LINE_ITEM_STATUS_CHANGED イベント(assemblyLine&#61;QDCA10)から、明細(itemId)単位の PLACED→IN_PROGRESS→FULFILLED のリードタイムを算出するデータプロダクトです。\n\n## 契約内容\n- SLAティア: SILVER\n- 可用性: 99.0%\n- レスポンスタイム: 2000ms以内\n- データ鮮度: 5分以内\n- データ品質スコア: 95点以上\n\n## データ資産\n- Icebergテーブル: qdca10_lead_time(itemId単位のリードタイム記録、append)\n\n## 入出力ポート\n- 入力: dataproduct-order-events(OrderEvents)\n- 出力: qdca10_lead_time(Iceberg, Trino経由)\n\n## 利用条件\n- QDCA10ドメインサービスの内部実装には直接アクセスしない。OrderEventsのみをソースとする",
+    "displayName": "Assembly Lead Time QDCA10",
+    "fullyQualifiedName": "assembly-lead-time-qdca10",
+    "name": "assembly-lead-time-qdca10",
+    "type": "dataProduct"
+  },
+  "entityStatus": "Unprocessed",
+  "fullyQualifiedName": "assembly-lead-time-qdca10.dataContract_assembly-lead-time-qdca10-contract",
+  "inherited": false,
+  "name": "assembly-lead-time-qdca10-contract",
+  "owners": [
+    {
+      "name": "Team B",
+      "type": "team"
+    }
+  ],
+  "security": {
+    "dataClassification": "INTERNAL",
+    "policies": [
+      {
+        "accessPolicy": "internal-read-only",
+        "identities": [
+          "Team B"
+        ]
+      }
+    ]
+  },
+  "semantics": [
+    {
+      "description": "オーナーが設定されている: データプロダクトにオーナー (チームまたはユーザー) が設定されていること",
+      "enabled": true,
+      "ignoredEntities": [],
+      "inherited": false,
+      "name": "owner-is-set",
+      "provider": "user",
+      "rule": "{\"!!\": [{\"var\": \"owners\"}]}"
+    },
+    {
+      "description": "説明が設定されている: データプロダクトに説明文が設定されていること",
+      "enabled": true,
+      "ignoredEntities": [],
+      "inherited": false,
+      "name": "description-is-set",
+      "provider": "user",
+      "rule": "{\"!!\": [{\"var\": \"description\"}]}"
+    },
+    {
+      "description": "ドメインが設定されている: データプロダクトがドメインに所属していること",
+      "enabled": true,
+      "ignoredEntities": [],
+      "inherited": false,
+      "name": "domain-is-set",
+      "provider": "user",
+      "rule": "{\"!!\": [{\"var\": \"domains\"}]}"
+    }
+  ],
+  "sla": {
+    "availabilityTime": "99.0%",
+    "maxLatency": {
+      "unit": "minute",
+      "value": 5
+    },
+    "refreshFrequency": {
+      "interval": 1,
+      "unit": "hour"
+    },
+    "retention": {
+      "period": 365,
+      "unit": "day"
+    },
+    "timezone": "GMT+09:00 (Asia/Tokyo)"
+  },
+  "termsOfUse": {
+    "content": "## 利用規約\n\n1. QDCA10ドメインサービスの内部実装には直接アクセスしないこと。OrderEventsのみをソースとします。\n2. データの二次利用は事前にデータオーナー(admin)の承認を得ること。\n\n## データ品質期待値\n\n- lead_time_seconds: 正の数値\n- placed_at < fulfilled_at",
+    "inherited": false
+  }
+}

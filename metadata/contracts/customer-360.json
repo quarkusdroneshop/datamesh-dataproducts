@@ -1,0 +1,81 @@
+{
+  "description": "Customer 360データプロダクトに関するデータ契約書です。個人情報を含むためCONFIDENTIAL区分とします。\n\n**2026-07-28 修正**: 本契約(データプロダクト単位)には元々、対象テーブル/トピック個別の列(lead_time_seconds/item_id等)を参照するsemanticsルールが誤って重複設定されていました。データプロダクトエンティティ自体にはこれらの列が存在しないため恒久的にFailedとなっていたもので、実際のデータ品質検証は個別テーブル/トピック契約(同名&#43;サフィックス)側で正しく実施され成功しています。重複かつ評価不能なルールのため削除しました。",
+  "displayName": "Customer 360 データ契約",
+  "entity": {
+    "description": "Aサイト(Web/Counterでの発注)・Bサイト(QDCA10/QDCA10proでの組立完了)双方で発生するイベントから、顧客プロファイルをリアルタイムに作成するデータプロダクトです。個人情報を含むため、Trino側でのアクセス制御・マスキングを必須とします。\n\n## 契約内容\n- SLAティア: GOLD\n- 可用性: 99.5%\n- レスポンスタイム: 500ms以内\n- データ鮮度: 5分以内\n- データ品質スコア: 97点以上\n\n## データ資産\n- Icebergテーブル: customer_events_history(顧客プロファイル履歴)\n\n## 入出力ポート\n- 入力: dataproduct-order-events(OrderEventsのORDER_PLACEDイベントのみ)\n- 出力: customer_events_history(Iceberg, Trino経由)\n\n## 利用条件\n- 個人情報(顧客名・会員ID)を含むため、PIIポリシーに従い取り扱うこと\n- 実際に稼働しているOrderEventsのみをソースとする(旧版のPostgreSQL/rewards直接参照は廃止)\n- データの二次利用は事前にデータオーナー(admin)の承認を得ること",
+    "displayName": "Customer 360",
+    "fullyQualifiedName": "customer-360",
+    "name": "customer-360",
+    "type": "dataProduct"
+  },
+  "entityStatus": "Unprocessed",
+  "fullyQualifiedName": "customer-360.dataContract_customer-360-contract",
+  "inherited": false,
+  "name": "customer-360-contract",
+  "owners": [
+    {
+      "name": "Team B",
+      "type": "team"
+    }
+  ],
+  "security": {
+    "dataClassification": "CONFIDENTIAL",
+    "policies": [
+      {
+        "accessPolicy": "confidential-restricted",
+        "identities": [
+          "Team B"
+        ]
+      }
+    ]
+  },
+  "semantics": [
+    {
+      "description": "オーナーが設定されている: データプロダクトにオーナー (チームまたはユーザー) が設定されていること",
+      "enabled": true,
+      "ignoredEntities": [],
+      "inherited": false,
+      "name": "owner-is-set",
+      "provider": "user",
+      "rule": "{\"!!\": [{\"var\": \"owners\"}]}"
+    },
+    {
+      "description": "説明が設定されている: データプロダクトに説明文が設定されていること",
+      "enabled": true,
+      "ignoredEntities": [],
+      "inherited": false,
+      "name": "description-is-set",
+      "provider": "user",
+      "rule": "{\"!!\": [{\"var\": \"description\"}]}"
+    },
+    {
+      "description": "ドメインが設定されている: データプロダクトがドメインに所属していること",
+      "enabled": true,
+      "ignoredEntities": [],
+      "inherited": false,
+      "name": "domain-is-set",
+      "provider": "user",
+      "rule": "{\"!!\": [{\"var\": \"domains\"}]}"
+    }
+  ],
+  "sla": {
+    "availabilityTime": "99.5%",
+    "maxLatency": {
+      "unit": "minute",
+      "value": 5
+    },
+    "refreshFrequency": {
+      "interval": 1,
+      "unit": "hour"
+    },
+    "retention": {
+      "period": 365,
+      "unit": "day"
+    },
+    "timezone": "GMT+09:00 (Asia/Tokyo)"
+  },
+  "termsOfUse": {
+    "content": "## 利用規約\n\n1. 個人情報(顧客名・会員ID)を含むため、PIIポリシーに従い取り扱うこと。\n2. Trino側でのアクセス制御・マスキングを必須とします。\n3. データの二次利用は事前にデータオーナー(admin)の承認を得ること。\n4. 本契約に違反した場合、データアクセス権を即時停止することがあります。\n\n## データ品質期待値\n\n- customer_key: NULL禁止\n- loyalty_member_id: 任意(NULL許容)",
+    "inherited": false
+  }
+}

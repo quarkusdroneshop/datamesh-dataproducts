@@ -1,0 +1,81 @@
+{
+  "description": "OrderEventsデータプロダクトに関するデータ契約書です。\n\n**2026-07-28 修正**: 本契約(データプロダクト単位)には元々、対象テーブル/トピック個別の列(lead_time_seconds/item_id等)を参照するsemanticsルールが誤って重複設定されていました。データプロダクトエンティティ自体にはこれらの列が存在しないため恒久的にFailedとなっていたもので、実際のデータ品質検証は個別テーブル/トピック契約(同名&#43;サフィックス)側で正しく実施され成功しています。重複かつ評価不能なルールのため削除しました。",
+  "displayName": "OrderEvents データ契約",
+  "entity": {
+    "description": "全ドメイン(Counter / QDCA10 / QDCA10pro / Homeoffice / Web)の注文関連イベントを正規化・統合した、データプロダクト基盤のハブとなるデータプロダクトです。\n\n## 契約内容\n- SLAティア: GOLD\n- 可用性: 99.9%\n- レスポンスタイム: 500ms以内\n- データ鮮度: 1分以内\n- データ品質スコア: 98点以上\n\n## データ資産\n- Kafkaトピック: dataproduct-order-events(統合出力)、orders-in / qdca10-in / qdca10pro-in / orders-up / eighty-six(ソース)\n- Icebergテーブル: order_events_history(履歴)、order_events_current(最新状態)\n\n## 入出力ポート\n- 入力: orders-in, qdca10-in, qdca10pro-in, orders-up, eighty-six\n- 出力: dataproduct-order-events(Kafka)、order_events_history / order_events_current(Iceberg, Trino経由)\n\n## 利用条件\n- ドメイン外(Inventory Analytics, Customer 360等)は本データプロダクト経由でのみ注文イベントを参照すること(ドメイン間の直接連携は禁止)\n- データの二次利用は事前にデータオーナー(admin)の承認を得ること",
+    "displayName": "OrderEvents",
+    "fullyQualifiedName": "order-events",
+    "name": "order-events",
+    "type": "dataProduct"
+  },
+  "entityStatus": "Unprocessed",
+  "fullyQualifiedName": "order-events.dataContract_order-events-contract",
+  "inherited": false,
+  "name": "order-events-contract",
+  "owners": [
+    {
+      "name": "Team A",
+      "type": "team"
+    }
+  ],
+  "security": {
+    "dataClassification": "INTERNAL",
+    "policies": [
+      {
+        "accessPolicy": "internal-read-only",
+        "identities": [
+          "Team B"
+        ]
+      }
+    ]
+  },
+  "semantics": [
+    {
+      "description": "オーナーが設定されている: データプロダクトにオーナー (チームまたはユーザー) が設定されていること",
+      "enabled": true,
+      "ignoredEntities": [],
+      "inherited": false,
+      "name": "owner-is-set",
+      "provider": "user",
+      "rule": "{\"!!\": [{\"var\": \"owners\"}]}"
+    },
+    {
+      "description": "説明が設定されている: データプロダクトに説明文が設定されていること",
+      "enabled": true,
+      "ignoredEntities": [],
+      "inherited": false,
+      "name": "description-is-set",
+      "provider": "user",
+      "rule": "{\"!!\": [{\"var\": \"description\"}]}"
+    },
+    {
+      "description": "ドメインが設定されている: データプロダクトがドメインに所属していること",
+      "enabled": true,
+      "ignoredEntities": [],
+      "inherited": false,
+      "name": "domain-is-set",
+      "provider": "user",
+      "rule": "{\"!!\": [{\"var\": \"domains\"}]}"
+    }
+  ],
+  "sla": {
+    "availabilityTime": "99.9%",
+    "maxLatency": {
+      "unit": "minute",
+      "value": 1
+    },
+    "refreshFrequency": {
+      "interval": 1,
+      "unit": "hour"
+    },
+    "retention": {
+      "period": 365,
+      "unit": "day"
+    },
+    "timezone": "GMT+09:00 (Asia/Tokyo)"
+  },
+  "termsOfUse": {
+    "content": "## 利用規約\n\n1. 本データプロダクトは全ドメインの注文イベントを正規化・統合したハブです。\n2. ドメイン外からの直接のトピック購読は禁止し、本データプロダクト経由で参照すること。\n3. データの二次利用は事前にデータオーナー(admin)の承認を得ること。\n4. 本契約に違反した場合、データアクセス権を即時停止することがあります。\n\n## データ品質期待値\n\n- eventId: 一意でNULL禁止\n- orderStatus: PLACED/IN_PROGRESS/FULFILLED/CANCELLEDのいずれか\n- eventTimestamp: NULL禁止",
+    "inherited": false
+  }
+}

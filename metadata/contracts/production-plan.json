@@ -1,0 +1,26 @@
+{
+  "description": "指図ごとの生産計画\n\n**Limitations:**\n互換性のない変更は、版を上げて別のトピックで並行して公開する\n品質の条件:\n- キー (workOrderId) が欠けていない (発行側 production-control のテストで確認)\n- plannedEndAt は plannedStartAt 以降 (発行側 production-control のテストで確認)\n- attempt は 1 以上 (発行側 production-control のテストで確認)\n\n**Usage:**\n利用するドメインと目的は、所有ドメインが利用申請で決める【仮】",
+  "entity": {
+    "description": "指図ごとの生産計画 (production-control が発行)。",
+    "displayName": "Production Plan",
+    "fullyQualifiedName": "production-plan",
+    "name": "production-plan",
+    "type": "dataProduct"
+  },
+  "entityStatus": "Draft",
+  "fullyQualifiedName": "production-plan.dataContract_production-plan",
+  "inherited": false,
+  "name": "production-plan",
+  "odcsPreservedFields": {
+    "document": "{\"description\":{\"usage\":\"利用するドメインと目的は、所有ドメインが利用申請で決める【仮】\",\"limitations\":\"互換性のない変更は、版を上げて別のトピックで並行して公開する\\n品質の条件:\\n- キー (workOrderId) が欠けていない (発行側 production-control のテストで確認)\\n- plannedEndAt は plannedStartAt 以降 (発行側 production-control のテストで確認)\\n- attempt は 1 以上 (発行側 production-control のテストで確認)\"},\"team\":{\"name\":\"生産管理\",\"members\":[]},\"slaProperties\":[{\"property\":\"latency\",\"value\":5,\"unit\":\"s\"}]}",
+    "sourceSchema": "classpath:odcs/v3.1.0/schema.json",
+    "sourceVersion": "v3.1.0",
+    "unapplied": [
+      "/slaProperties/0"
+    ]
+  },
+  "owners": [],
+  "sla": {
+    "timezone": "GMT+00:00 (Europe/London)"
+  }
+}

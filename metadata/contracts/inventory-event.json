@@ -1,0 +1,81 @@
+{
+  "description": "Dataproduct Inventory Eventデータプロダクトに関するデータ契約書です。\n\n**2026-07-28 修正**: 本契約(データプロダクト単位)には元々、対象テーブル/トピック個別の列(lead_time_seconds/item_id等)を参照するsemanticsルールが誤って重複設定されていました。データプロダクトエンティティ自体にはこれらの列が存在しないため恒久的にFailedとなっていたもので、実際のデータ品質検証は個別テーブル/トピック契約(同名&#43;サフィックス)側で正しく実施され成功しています。重複かつ評価不能なルールのため削除しました。",
+  "displayName": "Dataproduct Inventory Event データ契約",
+  "entity": {
+    "description": "quarkusdroneshop-inventory の在庫増減イベント(inventory-in / inventory-out)から、部品(SKU)別の現在庫・在庫履歴を再構成するデータプロダクトです(旧名: Drone Component Stock)。\n\n## 契約内容\n- SLAティア: GOLD\n- 可用性: 99.5%\n- レスポンスタイム: 500ms以内\n- データ鮮度: 1分以内\n- データ品質スコア: 97点以上\n\n## データ資産\n- Kafkaトピック: dataproduct-inventory-events(統合出力)、inventory-in / inventory-out(ソース)\n- Icebergテーブル: component_stock_current(現在庫スナップショット)\n\n## 入出力ポート\n- 入力: inventory-in, inventory-out\n- 出力: dataproduct-inventory-events(Kafka)、component_stock_current(Iceberg, Trino経由)\n\n## 利用条件\n- Inventoryドメイン内部のPostgreSQL(ProductMaster/Inventoryテーブル)には他ドメインから直接アクセスしない\n- 本データプロダクトがこれらのイベントのみから在庫状態を再構成する",
+    "displayName": "Inventory Event",
+    "fullyQualifiedName": "inventory-event",
+    "name": "inventory-event",
+    "type": "dataProduct"
+  },
+  "entityStatus": "Unprocessed",
+  "fullyQualifiedName": "inventory-event.dataContract_inventory-event-contract",
+  "inherited": false,
+  "name": "inventory-event-contract",
+  "owners": [
+    {
+      "name": "Team B",
+      "type": "team"
+    }
+  ],
+  "security": {
+    "dataClassification": "INTERNAL",
+    "policies": [
+      {
+        "accessPolicy": "internal-read-only",
+        "identities": [
+          "Team B"
+        ]
+      }
+    ]
+  },
+  "semantics": [
+    {
+      "description": "オーナーが設定されている: データプロダクトにオーナー (チームまたはユーザー) が設定されていること",
+      "enabled": true,
+      "ignoredEntities": [],
+      "inherited": false,
+      "name": "owner-is-set",
+      "provider": "user",
+      "rule": "{\"!!\": [{\"var\": \"owners\"}]}"
+    },
+    {
+      "description": "説明が設定されている: データプロダクトに説明文が設定されていること",
+      "enabled": true,
+      "ignoredEntities": [],
+      "inherited": false,
+      "name": "description-is-set",
+      "provider": "user",
+      "rule": "{\"!!\": [{\"var\": \"description\"}]}"
+    },
+    {
+      "description": "ドメインが設定されている: データプロダクトがドメインに所属していること",
+      "enabled": true,
+      "ignoredEntities": [],
+      "inherited": false,
+      "name": "domain-is-set",
+      "provider": "user",
+      "rule": "{\"!!\": [{\"var\": \"domains\"}]}"
+    }
+  ],
+  "sla": {
+    "availabilityTime": "99.5%",
+    "maxLatency": {
+      "unit": "minute",
+      "value": 1
+    },
+    "refreshFrequency": {
+      "interval": 1,
+      "unit": "hour"
+    },
+    "retention": {
+      "period": 365,
+      "unit": "day"
+    },
+    "timezone": "GMT+09:00 (Asia/Tokyo)"
+  },
+  "termsOfUse": {
+    "content": "## 利用規約\n\n1. Inventoryドメイン内部のPostgreSQL(ProductMaster/Inventoryテーブル)には他ドメインから直接アクセスしないこと。\n2. データの二次利用は事前にデータオーナー(admin)の承認を得ること。\n\n## データ品質期待値\n\n- sku: NULL禁止\n- current_qty: 0以上",
+    "inherited": false
+  }
+}

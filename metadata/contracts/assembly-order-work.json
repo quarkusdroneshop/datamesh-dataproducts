@@ -1,0 +1,76 @@
+{
+  "description": "Assembly Order Work データプロダクトに関するデータ契約書です。",
+  "displayName": "Assembly Order Work データ契約",
+  "entity": {
+    "description": "カウンターサービスと QDCA10 / QDCA10pro (組立) の間を取り持つデータプロダクト。\n\nCounter の orders-in を一度受け、組立ライン (QDCA10 / QDCA10pro) ごとに振り分けて dataproduct-assembly-dispatch へ出力し、Inventory の在庫と束ねて明細ごとの組立業務の状態 (REQUESTED / IN_PROGRESS / FULFILLED / OUT_OF_STOCK) を dataproduct-assembly-order-work で管理する。\n\n## 契約内容\n- 可用性: 99.5%\n- データ鮮度: 1分以内\n- 更新頻度: 1時間ごと\n- 保持期間: 180日\n- データ分類: INTERNAL\n- タイムゾーン: GMT+09:00 (Asia/Tokyo)\n\n## データ資産\n- Kafkaトピック (出力): dataproduct-assembly-dispatch, dataproduct-assembly-order-work\n- スキーマ (Apicurio subject): assembly-dispatch-value, assembly-order-work-value\n- Flinkジョブ: assembly_order_work\n\n## 入出力ポート\n- 入力: orders-in, dataproduct-component-stock-quantity\n- 出力: dataproduct-assembly-dispatch (Kafka), dataproduct-assembly-order-work (Kafka)\n\n## 利用条件\n- 組立の進捗と在庫の突き合わせを 1 本で確認する\n- 組立ラインへの投入は dataproduct-assembly-dispatch (QDCA10 / QDCA10pro が購読)、状態の参照は dataproduct-assembly-order-work\n",
+    "displayName": "Assembly Order Work",
+    "fullyQualifiedName": "assembly-order-work",
+    "name": "assembly-order-work",
+    "type": "dataProduct"
+  },
+  "entityStatus": "Unprocessed",
+  "fullyQualifiedName": "assembly-order-work.dataContract_assembly-order-work-contract",
+  "inherited": false,
+  "name": "assembly-order-work-contract",
+  "owners": [],
+  "security": {
+    "dataClassification": "INTERNAL",
+    "policies": [
+      {
+        "accessPolicy": "internal-read-only",
+        "identities": [
+          "Team A"
+        ]
+      }
+    ]
+  },
+  "semantics": [
+    {
+      "description": "オーナーが設定されている: データプロダクトにオーナー (チームまたはユーザー) が設定されていること",
+      "enabled": true,
+      "ignoredEntities": [],
+      "inherited": false,
+      "name": "owner-is-set",
+      "provider": "user",
+      "rule": "{\"!!\": [{\"var\": \"owners\"}]}"
+    },
+    {
+      "description": "説明が設定されている: データプロダクトに説明文が設定されていること",
+      "enabled": true,
+      "ignoredEntities": [],
+      "inherited": false,
+      "name": "description-is-set",
+      "provider": "user",
+      "rule": "{\"!!\": [{\"var\": \"description\"}]}"
+    },
+    {
+      "description": "ドメインが設定されている: データプロダクトがドメインに所属していること",
+      "enabled": true,
+      "ignoredEntities": [],
+      "inherited": false,
+      "name": "domain-is-set",
+      "provider": "user",
+      "rule": "{\"!!\": [{\"var\": \"domains\"}]}"
+    }
+  ],
+  "sla": {
+    "availabilityTime": "99.5%",
+    "maxLatency": {
+      "unit": "minute",
+      "value": 1
+    },
+    "refreshFrequency": {
+      "interval": 1,
+      "unit": "hour"
+    },
+    "retention": {
+      "period": 180,
+      "unit": "day"
+    },
+    "timezone": "GMT+09:00 (Asia/Tokyo)"
+  },
+  "termsOfUse": {
+    "content": "## 利用規約\n\n1. 本データプロダクトは Counter の組立依頼 (orders-in) を受け、QDCA10 / QDCA10pro への振り分けと組立業務の状態 (REQUESTED / IN_PROGRESS / FULFILLED / OUT_OF_STOCK) を管理します。\n2. QDCA10 / QDCA10pro は、本データプロダクトの出力 (dataproduct-assembly-dispatch / dataproduct-assembly-order-work) 経由で組立業務を受け取ること。\n3. データの二次利用は事前にデータオーナー(admin)の承認を得ること。\n4. 本契約に違反した場合、データアクセス権を即時停止することがあります。\n\n## データ品質期待値\n\n- orderId / itemId: NULL禁止\n- status: REQUESTED / IN_PROGRESS / FULFILLED / OUT_OF_STOCK のいずれか",
+    "inherited": false
+  }
+}

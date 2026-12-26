@@ -1,0 +1,81 @@
+{
+  "description": "Real-time Sales Trendsデータプロダクトに関するデータ契約書です。\n\n**2026-07-28 修正**: 本契約(データプロダクト単位)には元々、対象テーブル/トピック個別の列(lead_time_seconds/item_id等)を参照するsemanticsルールが誤って重複設定されていました。データプロダクトエンティティ自体にはこれらの列が存在しないため恒久的にFailedとなっていたもので、実際のデータ品質検証は個別テーブル/トピック契約(同名&#43;サフィックス)側で正しく実施され成功しています。重複かつ評価不能なルールのため削除しました。",
+  "displayName": "Real-time Sales Trends データ契約",
+  "entity": {
+    "description": "OrderEvents を土台に、商品(Item)別の売上をリアルタイムにウィンドウ集計するデータプロダクトです。\n\n## 契約内容\n- SLAティア: SILVER\n- 可用性: 99.0%\n- レスポンスタイム: 1000ms以内\n- データ鮮度: 5分以内\n- データ品質スコア: 95点以上\n\n## データ資産\n- Kafkaトピック: dataproduct-sales-trends-5m(5分窓)、dataproduct-sales-trends-daily(日次窓)\n- Icebergテーブル: sales_trends_5m、sales_trends_daily\n\n## 入出力ポート\n- 入力: dataproduct-order-events(eventType&#61;LINE_ITEM_STATUS_CHANGED かつ orderStatus&#61;FULFILLEDのみ集計対象)\n- 出力: dataproduct-sales-trends-5m / dataproduct-sales-trends-daily(Kafka)、sales_trends_5m / sales_trends_daily(Iceberg)\n\n## 利用条件\n- ホームオフィスのDBへの直接依存は作らない。あくまでOrderEventsのみを正とする",
+    "displayName": "Real-time Sales Trends",
+    "fullyQualifiedName": "real-time-sales-trends",
+    "name": "real-time-sales-trends",
+    "type": "dataProduct"
+  },
+  "entityStatus": "Unprocessed",
+  "fullyQualifiedName": "real-time-sales-trends.dataContract_real-time-sales-trends-contract",
+  "inherited": false,
+  "name": "real-time-sales-trends-contract",
+  "owners": [
+    {
+      "name": "Team B",
+      "type": "team"
+    }
+  ],
+  "security": {
+    "dataClassification": "INTERNAL",
+    "policies": [
+      {
+        "accessPolicy": "internal-read-only",
+        "identities": [
+          "Team C"
+        ]
+      }
+    ]
+  },
+  "semantics": [
+    {
+      "description": "オーナーが設定されている: データプロダクトにオーナー (チームまたはユーザー) が設定されていること",
+      "enabled": true,
+      "ignoredEntities": [],
+      "inherited": false,
+      "name": "owner-is-set",
+      "provider": "user",
+      "rule": "{\"!!\": [{\"var\": \"owners\"}]}"
+    },
+    {
+      "description": "説明が設定されている: データプロダクトに説明文が設定されていること",
+      "enabled": true,
+      "ignoredEntities": [],
+      "inherited": false,
+      "name": "description-is-set",
+      "provider": "user",
+      "rule": "{\"!!\": [{\"var\": \"description\"}]}"
+    },
+    {
+      "description": "ドメインが設定されている: データプロダクトがドメインに所属していること",
+      "enabled": true,
+      "ignoredEntities": [],
+      "inherited": false,
+      "name": "domain-is-set",
+      "provider": "user",
+      "rule": "{\"!!\": [{\"var\": \"domains\"}]}"
+    }
+  ],
+  "sla": {
+    "availabilityTime": "99.0%",
+    "maxLatency": {
+      "unit": "minute",
+      "value": 5
+    },
+    "refreshFrequency": {
+      "interval": 1,
+      "unit": "hour"
+    },
+    "retention": {
+      "period": 180,
+      "unit": "day"
+    },
+    "timezone": "GMT+09:00 (Asia/Tokyo)"
+  },
+  "termsOfUse": {
+    "content": "## 利用規約\n\n1. ホームオフィスのDBへの直接依存は作らないこと。あくまでOrderEventsのみを正とします。\n2. データの二次利用は事前にデータオーナー(admin)の承認を得ること。\n\n## データ品質期待値\n\n- total_sales: 0以上\n- order_count: 0以上",
+    "inherited": false
+  }
+}

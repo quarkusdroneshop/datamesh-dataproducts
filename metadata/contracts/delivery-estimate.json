@@ -1,0 +1,26 @@
+{
+  "description": "白と赤の数の組み合わせごとの納期見込み\n\n**Limitations:**\n互換性のない変更は、版を上げて別のトピックで並行して公開する\n品質の条件:\n- キー (whiteQty, redQty) が欠けていない (発行側 production-control のテストで確認)\n- 数量は 0 以上 (発行側 production-control のテストで確認)\n- expiresAt は calculatedAt より後 (発行側 production-control のテストで確認)\n- acceptable が true なら earliestDueAt がある (発行側 production-control のテストで確認)\n\n**Usage:**\n利用するドメインと目的は、所有ドメインが利用申請で決める【仮】",
+  "entity": {
+    "description": "白と赤の数の組み合わせごとの納期見込み (production-control が発行)。",
+    "displayName": "Delivery Estimate",
+    "fullyQualifiedName": "delivery-estimate",
+    "name": "delivery-estimate",
+    "type": "dataProduct"
+  },
+  "entityStatus": "Draft",
+  "fullyQualifiedName": "delivery-estimate.dataContract_delivery-estimate",
+  "inherited": false,
+  "name": "delivery-estimate",
+  "odcsPreservedFields": {
+    "document": "{\"description\":{\"usage\":\"利用するドメインと目的は、所有ドメインが利用申請で決める【仮】\",\"limitations\":\"互換性のない変更は、版を上げて別のトピックで並行して公開する\\n品質の条件:\\n- キー (whiteQty, redQty) が欠けていない (発行側 production-control のテストで確認)\\n- 数量は 0 以上 (発行側 production-control のテストで確認)\\n- expiresAt は calculatedAt より後 (発行側 production-control のテストで確認)\\n- acceptable が true なら earliestDueAt がある (発行側 production-control のテストで確認)\"},\"team\":{\"name\":\"生産管理\",\"members\":[]},\"slaProperties\":[{\"property\":\"latency\",\"value\":5,\"unit\":\"s\"}]}",
+    "sourceSchema": "classpath:odcs/v3.1.0/schema.json",
+    "sourceVersion": "v3.1.0",
+    "unapplied": [
+      "/slaProperties/0"
+    ]
+  },
+  "owners": [],
+  "sla": {
+    "timezone": "GMT+00:00 (Europe/London)"
+  }
+}
