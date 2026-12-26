@@ -16,9 +16,9 @@ ITEMS = {
     "policy": ("アクセス方針", lambda c: bool((c.get("security") or {}).get("policies"))),
     # タイムゾーンだけの SLA は、中身が無いと数える
     "sla": ("SLA", lambda c: bool(set(c.get("sla") or {}) - {"timezone"})),
-    "schema": ("スキーマ", lambda c: bool(c.get("schema"))),
-    "quality": ("品質の条件", lambda c: bool(c.get("qualityExpectations"))),
 }
+# スキーマと品質の条件は数えない。OpenMetadata (1.13) は、データプロダクトの契約に持てない。
+# 代わりに、データプロダクトに .avsc があるかを --products で数える。
 
 
 def coverage(folder):
@@ -27,13 +27,27 @@ def coverage(folder):
     return len(contracts), {key: sum(filled(c) for c in contracts) for key, (_, filled) in ITEMS.items()}
 
 
-def record(path, date, total, counts, products):
-    fields = ["date", "products", "contracts", *ITEMS]
+# products.json の ID と、dataproduct/ のフォルダー名が違うもの
+FOLDERS = {
+    "sales-trends": "real-time-sales-trends",
+    "lead-time-qdca10": "assembly-lead-time-qdca10",
+    "lead-time-qdca10pro": "assembly-lead-time-qdca10pro",
+    "component-stock": "inventory-event",
+}
+
+
+def with_schema(root, ids):
+    """schema/*.avsc があるデータプロダクトの数。"""
+    return sum(any((Path(root) / f"dataproduct-{FOLDERS.get(i, i)}" / "schema").glob("*.avsc")) for i in ids)
+
+
+def record(path, date, total, counts, products, avsc):
+    fields = ["date", "products", "contracts", *ITEMS, "avsc"]
     rows = []
     if path.exists():
         with path.open(newline="", encoding="utf-8") as f:
             rows = [r for r in csv.DictReader(f) if r["date"] != date]
-    rows.append(dict(counts, date=date, contracts=total, products="" if products is None else products))
+    rows.append(dict(counts, avsc="" if avsc is None else avsc, date=date, contracts=total, products="" if products is None else products))
     with path.open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fields, lineterminator="\n")
         writer.writeheader()
@@ -49,12 +63,17 @@ def main():
     total, counts = coverage(here / "contracts")
     if not total:
         raise SystemExit("契約がありません")
-    products = len(json.loads(Path(a.products).read_text(encoding="utf-8"))["products"]) if a.products else None
+    products = avsc = None
+    if a.products:
+        ids = [p["id"] for p in json.loads(Path(a.products).read_text(encoding="utf-8"))["products"]]
+        products, avsc = len(ids), with_schema(here.parent / "dataproduct", ids)
     print(f"契約 {total} 件" + (f" / データプロダクト {products} 件" if products is not None else ""))
     for key, (label, _) in ITEMS.items():
         print(f"  {label}: {counts[key]}/{total} ({round(100 * counts[key] / total)}%)")
+    if avsc is not None:
+        print(f"  スキーマのファイル: {avsc}/{products} ({round(100 * avsc / products)}%)")
     if a.record:
-        record(here / "coverage.csv", datetime.date.today().isoformat(), total, counts, products)
+        record(here / "coverage.csv", datetime.date.today().isoformat(), total, counts, products, avsc)
 
 
 if __name__ == "__main__":
