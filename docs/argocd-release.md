@@ -93,6 +93,8 @@ Pipeline のパラメーター `AUTO_RELEASE=true` (と `BASE`) のとき、検�
 | `manual` | 同じ版に固定し、注釈 (`quarkusdroneshop.io/quality-gate=manual`、理由) を付けて、**OutOfSync のまま**止める。人が、差分と影響を見て、ArgoCD の画面から Sync する |
 | `blocked` | 版は変えず、注釈だけ付ける (壊れた版を、Sync の候補に、見せない) |
 
+- `main` の更新では、CronJob `dataproducts-report-refresh` が `AUTO_RELEASE=true` で起動する (`BASE` は、最後に成功した自動リリースの版)。
+- `auto` でも、前の `manual` が Sync されていない Application は、保留のままにする。
 - 検査にエラーがあると、検査の Task が失敗し、この Task は動かない (止まる側に倒れる)。
 - Task は、`release-gate.json` を読まず、`release-auto-sync` と `release-hold` (平文) を読む。理由の文字は、JSON に埋める前に、引用符などを取り除く。
 - ArgoCD への権限は、アプリの `argocd-release` と同じ Role (`quality-gate-release`、`openshift-gitops` の Application の get / list / patch)。

@@ -1,6 +1,8 @@
-# main が更新されたら、検査の Pipeline を起動して、テストレポートを作り直す。
+# main が更新されたら、検査とリリースの Pipeline を起動する (テストレポートも作り直す)。
 # GitHub の Webhook は使わず、クラスタの中から 2 分ごとに main の版を見る (サンドボックスの URL が変わっても、設定が要らない)。
-# 起動するのは検査だけ (AUTO_RELEASE は既定の false)。SITE は、直近の実行の値を引き継ぐ。
+# AUTO_RELEASE=true で起動する: 影響のない変更は Sync し、manual / blocked は Sync しない。SITE は、直近の実行の値を引き継ぐ。
+# BASE (比べる版) は、最後に成功した自動リリースの版。ConfigMap dataproducts-report-refresh-state に覚える。
+# 最初の 1 回は今の版を BASE にする (過去の変更は、さかのぼって Sync しない)。止めるときは、CronJob を suspend にする。
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -16,6 +18,13 @@ rules:
   - apiGroups: ["tekton.dev"]
     resources: ["pipelineruns"]
     verbs: ["get", "list", "create", "delete"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["dataproducts-report-refresh-state"]
+    verbs: ["get", "patch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -68,13 +77,27 @@ spec:
                   rev=$(curl -fsS --max-time 30 "$GIT_URL.git/info/refs?service=git-upload-pack" | tr '\0' '\n' \
                     | sed -nE "s#^[0-9a-f]{4}([0-9a-f]{40}) refs/heads/$GIT_BRANCH\$#\1#p")
                   [ -n "$rev" ] || { echo "$GIT_BRANCH の版が読めません: $GIT_URL"; exit 1; }
+                  RELEASE="$SELECT,quarkusdroneshop.io/auto-release=true"
+                  STATE=dataproducts-report-refresh-state
+                  save_base() {
+                    oc create configmap "$STATE" --from-literal=base="$1" --dry-run=client -o yaml | oc apply -f - >/dev/null
+                  }
+                  # 成功した自動リリースの版を覚える (失敗した版は BASE にしないので、次の版でまとめて判定し直す)
+                  released=$(oc get pipelinerun -l "$RELEASE" --sort-by=.metadata.creationTimestamp \
+                    -o jsonpath='{range .items[*]}{.status.conditions[0].status} {.metadata.labels.quarkusdroneshop\.io/git-revision}{"\n"}{end}' \
+                    | awk '$1=="True"{r=$2} END{print r}')
+                  [ -z "$released" ] || save_base "$released"
                   # 同じ版で実行済み (失敗も含む) なら、何もしない
-                  done_runs=$(oc get pipelinerun -l "$SELECT,quarkusdroneshop.io/git-revision=$rev" -o name)
+                  done_runs=$(oc get pipelinerun -l "$RELEASE,quarkusdroneshop.io/git-revision=$rev" -o name)
                   [ -z "$done_runs" ] || { echo "変更なし: $rev"; exit 0; }
                   status=$(oc get pipelinerun -l "$SELECT" -o jsonpath='{range .items[*]}{.status.conditions[0].status}{"\n"}{end}')
                   if grep -q Unknown <<<"$status"; then echo "実行中のため、次の回に回します"; exit 0; fi
                   site=$(oc get pipelinerun -l "$SELECT" --sort-by=.metadata.creationTimestamp \
                     -o jsonpath='{range .items[*]}{.spec.params[?(@.name=="SITE")].value}{"\n"}{end}' | tail -n 1)
+                  found=$(oc get configmap "$STATE" --ignore-not-found -o name)
+                  base=""
+                  [ -z "$found" ] || base=$(oc get configmap "$STATE" -o jsonpath='{.data.base}')
+                  [ -n "$base" ] || { base=$rev; save_base "$base"; }
                   oc create -f - <<YAML
                   apiVersion: tekton.dev/v1
                   kind: PipelineRun
@@ -84,12 +107,16 @@ spec:
                       app: datamesh-dataproducts
                       tekton.dev/pipeline: $PIPELINE
                       quarkusdroneshop.io/trigger: git-poll
+                      quarkusdroneshop.io/auto-release: "true"
                       quarkusdroneshop.io/git-revision: "$rev"
                   spec:
                     pipelineRef:
                       name: $PIPELINE
                     params:
-                      - {name: GIT_REVISION, value: "$GIT_BRANCH"}
+                      - {name: GIT_REVISION, value: "$rev"}
+                      - {name: BASE, value: "$base"}
+                      - {name: GIT_DEPTH, value: "200"}
+                      - {name: AUTO_RELEASE, value: "true"}
                       - {name: SITE, value: "$site"}
                     workspaces:
                       - name: shared-workspace
@@ -102,4 +129,4 @@ spec:
                   YAML
                   # 自動で起動した実行は、新しいものだけ残す (PVC も一緒に消える)
                   oc get pipelinerun -l quarkusdroneshop.io/trigger=git-poll --sort-by=.metadata.creationTimestamp -o name \
-                    | head -n "-$KEEP_RUNS" | xargs -r oc delete
+                    | head -n "-$KEEP_RUNS" | xargs -r oc delete --wait=false

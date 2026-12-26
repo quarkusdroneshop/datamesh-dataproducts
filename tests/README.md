@@ -83,4 +83,4 @@ oc create -f pipeline/pipelinerun.yaml   # 実行する。別のブランチは 
 - 既定は `--strict` (警告も失敗)。警告を許すときは、パラメータ `STRICT=false`。
 - 対応する `.avsc` を持たない、派生のトピックの表は、`check_dataproducts.py` の `DERIVED_TABLES` に足す。
 - 結果の最後の 1 行は、Pipeline の result `check-summary` に入る。
-- `main` が更新されると、CronJob `dataproducts-report-refresh` が 2 分以内に検査の Pipeline を起動し、レポートを作り直す (`pipeline/report-refresh.yaml`)。プロダクトは `dataproduct/dataproduct-*` から自動で拾うので、一覧の手直しは要らない。
+- `main` が更新されると、CronJob `dataproducts-report-refresh` が 2 分以内に検査とリリースの Pipeline (`AUTO_RELEASE=true`) を起動し、レポートを作り直す。影響のない変更は自動で Sync し、`manual` / `blocked` は Sync しない (`pipeline/report-refresh.yaml`)。プロダクトは `dataproduct/dataproduct-*` から自動で拾うので、一覧の手直しは要らない。

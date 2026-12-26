@@ -22,7 +22,8 @@ case "$1 $2" in
     case "$*" in
       *operationState.phase*) v="FAKE_PHASE_${APP//-/_}"; echo -n "${!v:-Succeeded}" ;;
       *operationState.message*) echo -n "sync failed (fake)" ;;
-      *sync.status*) echo -n "Synced" ;;
+      *quality-gate*) echo -n "$FAKE_GATE" ;;
+      *sync.status*) echo -n "${FAKE_SYNC:-Synced}" ;;
       *health.status*) echo -n "Healthy" ;;
     esac
     exit 0 ;;
@@ -117,6 +118,16 @@ class TestReleaseTask(unittest.TestCase):
         synced = [a for a in ("dp-asite-a", "dp-asite-b", "dp-asite-c") if any('"operation":{"initiatedBy"' in p for p in self.patches(calls, a))]
         self.assertEqual(synced, ["dp-asite-a"])
         self.assertEqual(self.result.read_text(), "auto-synced=1 held=2 skipped=0")
+
+    def test_auto_does_not_jump_over_a_pending_manual(self):
+        self.gate(auto=["dp-asite-a"])
+        r, calls = self.run_task(FAKE_GATE="manual", FAKE_SYNC="OutOfSync")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        ps = self.patches(calls, "dp-asite-a")
+        self.assertEqual(len(ps), 1, ps)
+        self.assertNotIn("operation", ps[0])
+        self.assertNotIn("quality-gate", ps[0], "保留の印を、残す")
+        self.assertEqual(self.result.read_text(), "auto-synced=0 held=1 skipped=0")
 
     def test_failed_sync_stops_and_fails(self):
         self.gate(auto=["dp-asite-a", "dp-asite-z"])

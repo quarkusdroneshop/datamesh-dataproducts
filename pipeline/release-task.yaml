@@ -90,6 +90,14 @@ spec:
           while read -r APP; do
             [ -z "$APP" ] && continue
             if ! exists "$APP"; then echo "SKIP: Application '$APP' が、ありません"; SKIPPED=$((SKIPPED+1)); continue; fi
+            # 前の版が保留 (manual) のまま、まだ Sync されていなければ、今回も保留する (人の判断を飛び越さない)
+            GATE=$(oc get application "$APP" -n "$ARGOCD_NS" -o jsonpath='{.metadata.annotations.quarkusdroneshop\.io/quality-gate}' 2>/dev/null)
+            NOW=$(oc get application "$APP" -n "$ARGOCD_NS" -o jsonpath='{.status.sync.status}' 2>/dev/null)
+            if [ "$GATE" = "manual" ] && [ "$NOW" != "Synced" ]; then
+              run oc patch application "$APP" -n "$ARGOCD_NS" --type=merge -p "{\"spec\":{\"source\":{\"targetRevision\":\"${REVISION}\"}}}" || { echo "ERROR: $APP の更新に失敗"; exit 1; }
+              echo "保留のまま: $APP (前の変更が、まだ Sync されていません)。ArgoCD: $(url "$APP")"
+              HELD=$((HELD+1)); continue
+            fi
             echo "--- 自動 Sync: $APP (版 ${REVISION:0:10})"
             run oc patch application "$APP" -n "$ARGOCD_NS" --type=merge -p "{\"metadata\":{\"annotations\":{\"quarkusdroneshop.io/quality-gate\":\"passed\",\"quarkusdroneshop.io/reason\":\"\"}},\"spec\":{\"source\":{\"targetRevision\":\"${REVISION}\"}}}" || { echo "ERROR: $APP の更新に失敗"; exit 1; }
             if [ "$DRY_RUN" = "true" ]; then SYNCED=$((SYNCED+1)); continue; fi
