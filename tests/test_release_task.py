@@ -18,12 +18,21 @@ case "$1 $2" in
   "get route") echo "argocd.example.com"; exit 0 ;;
   "get application")
     APP="$3"
+    N=$(grep -c "^oc patch application $APP .*\"operation\":{" "$FAKE_LOG")
     case ",$FAKE_MISSING," in *",$APP,"*) exit 1 ;; esac
     case "$*" in
+      *'{.operation}'*) ;;
+      # Sync を始めるたびに、開始時刻が変わる。FAKE_STALE=1 なら、変わらない (前回の結果のまま)
+      *operationState.startedAt*) echo -n "t${FAKE_STALE:+0}"; [ -n "$FAKE_STALE" ] || echo -n "$N" ;;
+      *PruneSkipped*) [ "$N" -lt 2 ] && printf '%b' "$FAKE_LEFT" ;;
+      *syncResult.revision*) echo -n "$FAKE_SYNCED_REV" ;;
+      *targetRevision*) echo -n "pinned123" ;;
       *operationState.phase*) v="FAKE_PHASE_${APP//-/_}"; echo -n "${!v:-Succeeded}" ;;
       *operationState.message*) echo -n "sync failed (fake)" ;;
       *quality-gate*) echo -n "$FAKE_GATE" ;;
-      *sync.status*) echo -n "${FAKE_SYNC:-Synced}" ;;
+      *sync.status*)
+        # 残りがあるときは、削除の Sync (2 回目) が終わるまで OutOfSync
+        if [ -n "$FAKE_LEFT" ] && [ "$N" -lt 2 ]; then echo -n OutOfSync; else echo -n "${FAKE_SYNC:-Synced}"; fi ;;
       *health.status*) echo -n "Healthy" ;;
     esac
     exit 0 ;;
@@ -128,6 +137,41 @@ class TestReleaseTask(unittest.TestCase):
         self.assertNotIn("operation", ps[0])
         self.assertNotIn("quality-gate", ps[0], "保留の印を、残す")
         self.assertEqual(self.result.read_text(), "auto-synced=0 held=1 skipped=0")
+
+    def operations(self, calls, app):
+        return [c for c in self.patches(calls, app) if '"operation":{' in c]
+
+    def test_leftover_configmaps_are_pruned_by_a_selective_sync(self):
+        self.gate(auto=["dp-asite-a"])
+        r, calls = self.run_task(SYNC_TIMEOUT="30", FAKE_LEFT="ConfigMap demo a-sql-old\\nConfigMap demo a-schemas-old\\n")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        ops = self.operations(calls, "dp-asite-a")
+        self.assertEqual(len(ops), 2, ops)
+        self.assertNotIn('"prune"', ops[0])
+        self.assertIn('"prune":true', ops[1])
+        for name in ("a-sql-old", "a-schemas-old"):
+            self.assertIn('{"group":"","kind":"ConfigMap","namespace":"demo","name":"%s"}' % name, ops[1])
+        self.assertEqual(self.result.read_text(), "auto-synced=1 held=0 skipped=0")
+
+    def test_other_leftovers_are_not_pruned(self):
+        self.gate(auto=["dp-asite-a"])
+        r, calls = self.run_task(FAKE_LEFT="ConfigMap demo a-sql-old\\nKafkaTopic demo old-topic\\n")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(len(self.operations(calls, "dp-asite-a")), 1, "トピックがあるときは、何も削除しない")
+        self.assertIn("old-topic", r.stdout)
+        self.assertEqual(self.result.read_text(), "auto-synced=1 held=0 skipped=0")
+
+    def test_previous_result_is_not_taken_as_this_sync(self):
+        self.gate(auto=["dp-asite-a"])
+        r, calls = self.run_task(FAKE_STALE="1")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertTrue(self.result.read_text().startswith("timeout"))
+
+    def test_manual_synced_by_a_person_is_released_even_if_out_of_sync(self):
+        self.gate(auto=["dp-asite-a"])
+        r, calls = self.run_task(SYNC_TIMEOUT="30", FAKE_GATE="manual", FAKE_SYNCED_REV="pinned123", FAKE_LEFT="ConfigMap demo a-sql-old\\n")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.result.read_text(), "auto-synced=1 held=0 skipped=0")
 
     def test_failed_sync_stops_and_fails(self):
         self.gate(auto=["dp-asite-a", "dp-asite-z"])

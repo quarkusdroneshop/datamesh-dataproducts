@@ -62,6 +62,10 @@ spec:
         exists() { oc get application "$1" -n "$ARGOCD_NS" >/dev/null 2>&1; }
         run() { if [ "$DRY_RUN" = "true" ]; then echo "  [DRY_RUN] $*"; else "$@"; fi; }
 
+        app_get() { oc get application "$1" -n "$ARGOCD_NS" -o jsonpath="$2" 2>/dev/null; }
+        # 直前の Sync で、削除されずに残ったもの (1 行に「kind namespace name」)。フックの Job は、含まれない
+        leftovers() { app_get "$1" '{range .status.operationState.syncResult.resources[?(@.status=="PruneSkipped")]}{.kind}{" "}{.namespace}{" "}{.name}{"\n"}{end}'; }
+
         SYNCED=0; HELD=0; SKIPPED=0
 
         # ── 人の判断が要るもの (manual) と、止めるもの (blocked): Sync しない ──
@@ -93,7 +97,10 @@ spec:
             # 前の版が保留 (manual) のまま、まだ Sync されていなければ、今回も保留する (人の判断を飛び越さない)
             GATE=$(oc get application "$APP" -n "$ARGOCD_NS" -o jsonpath='{.metadata.annotations.quarkusdroneshop\.io/quality-gate}' 2>/dev/null)
             NOW=$(oc get application "$APP" -n "$ARGOCD_NS" -o jsonpath='{.status.sync.status}' 2>/dev/null)
-            if [ "$GATE" = "manual" ] && [ "$NOW" != "Synced" ]; then
+            # 人が Sync しても、古いリソースが残ると OutOfSync のまま。固定した版の Sync が成功していれば、反映済みとみなす
+            if [ "$GATE" = "manual" ] && [ "$NOW" != "Synced" ] \
+              && ! { [ "$(app_get "$APP" '{.status.operationState.phase}')" = "Succeeded" ] \
+                     && [ "$(app_get "$APP" '{.status.operationState.syncResult.revision}')" = "$(app_get "$APP" '{.spec.source.targetRevision}')" ]; }; then
               run oc patch application "$APP" -n "$ARGOCD_NS" --type=merge -p "{\"spec\":{\"source\":{\"targetRevision\":\"${REVISION}\"}}}" || { echo "ERROR: $APP の更新に失敗"; exit 1; }
               echo "保留のまま: $APP (前の変更が、まだ Sync されていません)。ArgoCD: $(url "$APP")"
               HELD=$((HELD+1)); continue
@@ -103,22 +110,53 @@ spec:
             if [ "$DRY_RUN" = "true" ]; then SYNCED=$((SYNCED+1)); continue; fi
             # 直前の Sync が、まだ動いているときは、取り消してから、始める
             oc patch application "$APP" -n "$ARGOCD_NS" --type=merge -p '{"operation":null}' >/dev/null 2>&1 || true
+            PREV=$(app_get "$APP" '{.status.operationState.startedAt}')
             oc patch application "$APP" -n "$ARGOCD_NS" --type=merge -p "{\"operation\":{\"initiatedBy\":{\"username\":\"tekton-quality-gate\"},\"sync\":{\"revision\":\"${REVISION}\",\"syncOptions\":[\"PruneLast=true\"]}}}" || { echo "ERROR: $APP の Sync を開始できません"; exit 1; }
             END=$(( $(date +%s) + SYNC_TIMEOUT ))
             DONE=""
+            PRUNED=""
             while [ "$(date +%s)" -lt "$END" ]; do
-              PHASE=$(oc get application "$APP" -n "$ARGOCD_NS" -o jsonpath='{.status.operationState.phase}' 2>/dev/null)
-              SYNC=$(oc get application "$APP" -n "$ARGOCD_NS" -o jsonpath='{.status.sync.status}' 2>/dev/null)
-              HEALTH=$(oc get application "$APP" -n "$ARGOCD_NS" -o jsonpath='{.status.health.status}' 2>/dev/null)
+              # 今回の Sync が終わるまで (実行待ちがある、または、前回の結果のまま) は、判定しない
+              PENDING=$(app_get "$APP" '{.operation}')
+              STARTED=$(app_get "$APP" '{.status.operationState.startedAt}')
+              PHASE=$(app_get "$APP" '{.status.operationState.phase}')
+              SYNC=$(app_get "$APP" '{.status.sync.status}')
+              HEALTH=$(app_get "$APP" '{.status.health.status}')
               echo "  operation=$PHASE sync=$SYNC health=$HEALTH"
-              case "$PHASE" in
-                Succeeded) if [ "$SYNC" = "Synced" ] && [ "$HEALTH" = "Healthy" ]; then DONE=yes; break; fi ;;
-                Failed|Error)
-                  echo "ERROR: $APP の Sync に失敗しました: $(oc get application "$APP" -n "$ARGOCD_NS" -o jsonpath='{.status.operationState.message}')"
-                  echo "  ArgoCD: $(url "$APP")"
-                  echo -n "failed: synced=$SYNCED held=$HELD" > "$RESULT"
-                  exit 1 ;;
-              esac
+              if [ -z "$PENDING" ] && [ "$STARTED" != "$PREV" ]; then
+                case "$PHASE" in
+                  Succeeded)
+                    if [ "$HEALTH" = "Healthy" ]; then
+                      if [ "$SYNC" = "Synced" ]; then DONE=yes; break; fi
+                      LEFT=$(leftovers "$APP")
+                      if [ -n "$LEFT" ]; then
+                        if echo "$LEFT" | grep -qv '^ConfigMap '; then
+                          # KafkaTopic などは、データが消えるので、自動では削除しない
+                          echo "警告: $APP に、削除されていないリソースがあります。確認して、ArgoCD の画面で Prune してください:"
+                          echo "$LEFT" | sed 's/^/    /'
+                          DONE=yes; break
+                        fi
+                        if [ -z "$PRUNED" ]; then
+                          # ConfigMap だけを指定した Sync にする (指定した Sync では、フックの Job は動かない)
+                          echo "古い ConfigMap を削除します: $APP"
+                          echo "$LEFT" | sed 's/^/    /'
+                          RES=""
+                          while read -r KIND NS NAME; do
+                            RES="${RES}${RES:+,}{\"group\":\"\",\"kind\":\"${KIND}\",\"namespace\":\"${NS}\",\"name\":\"${NAME}\"}"
+                          done <<< "$LEFT"
+                          PREV="$STARTED"
+                          PRUNED=yes
+                          oc patch application "$APP" -n "$ARGOCD_NS" --type=merge -p "{\"operation\":{\"initiatedBy\":{\"username\":\"tekton-quality-gate\"},\"sync\":{\"revision\":\"${REVISION}\",\"prune\":true,\"resources\":[${RES}]}}}" || { echo "ERROR: $APP の古い ConfigMap を削除できません"; exit 1; }
+                        fi
+                      fi
+                    fi ;;
+                  Failed|Error)
+                    echo "ERROR: $APP の Sync に失敗しました: $(app_get "$APP" '{.status.operationState.message}')"
+                    echo "  ArgoCD: $(url "$APP")"
+                    echo -n "failed: synced=$SYNCED held=$HELD" > "$RESULT"
+                    exit 1 ;;
+                esac
+              fi
               sleep 10
             done
             if [ -z "$DONE" ]; then

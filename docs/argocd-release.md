@@ -95,6 +95,8 @@ Pipeline のパラメーター `AUTO_RELEASE=true` (と `BASE`) のとき、検�
 
 - `main` の更新では、CronJob `dataproducts-report-refresh` が `AUTO_RELEASE=true` で起動する (`BASE` は、最後に成功した自動リリースの版)。
 - `auto` でも、前の `manual` が Sync されていない Application は、保留のままにする。
+- 定義の変更で ConfigMap の名前が変わると、古いものが残り、Application は `OutOfSync` になる。Task は、残りが ConfigMap だけなら、その ConfigMap だけを指定した Sync (`prune: true`。フックの Job は動かない) で削除する。KafkaTopic などが含まれるときは、何も削除せず、警告を出して成功にする (人が確認して Prune する)。
+- 人が保留 (`manual`) を Sync して、古いリソースの残りで `OutOfSync` のままでも、固定した版の Sync が成功していれば、次の自動の変更は保留しない。
 - 検査にエラーがあると、検査の Task が失敗し、この Task は動かない (止まる側に倒れる)。
 - Task は、`release-gate.json` を読まず、`release-auto-sync` と `release-hold` (平文) を読む。理由の文字は、JSON に埋める前に、引用符などを取り除く。
 - ArgoCD への権限は、アプリの `argocd-release` と同じ Role (`quality-gate-release`、`openshift-gitops` の Application の get / list / patch)。
