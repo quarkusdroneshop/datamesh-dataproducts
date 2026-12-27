@@ -85,15 +85,15 @@ CREATE TABLE component_stock_quantity_src (
 -- シンク
 -- =========================================================
 CREATE TABLE assembly_order_work (
-    itemId        STRING,
-    orderId       STRING,
-    item          STRING,
+    itemId        STRING NOT NULL,
+    orderId       STRING NOT NULL,
+    item          STRING NOT NULL,
     assemblyLine  STRING,
-    workStatus    STRING,
+    workStatus    STRING NOT NULL,
     stockQuantity BIGINT,
-    stockStatus   STRING,
-    requestedAt   TIMESTAMP(3),
-    updatedAt     TIMESTAMP(3),
+    stockStatus   STRING NOT NULL,
+    requestedAt   TIMESTAMP(3) NOT NULL,
+    updatedAt     TIMESTAMP(3) NOT NULL,
     loyaltyMemberId STRING,
     price           DECIMAL(10,2),
     orderTotal      DECIMAL(12,2),
@@ -106,7 +106,8 @@ CREATE TABLE assembly_order_work (
     'key.format' = 'raw',
     'value.format' = 'avro-confluent',
     'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v7',
-    'value.avro-confluent.subject' = 'assembly-order-work-value'
+    'value.avro-confluent.subject' = 'assembly-order-work-value',
+    'value.avro-confluent.schema' = '{"type":"record","name":"AssemblyOrderWork","namespace":"io.quarkusdroneshop.dataproducts.assemblyorderwork","doc":"組立業務 (明細 = itemId) ごとの現在状態。Counter が QDCA10 / QDCA10pro に依頼した組立を OrderEvents から受け、Inventory の在庫 (component-stock-quantity) と束ねて 1 本の状態として公開する。","fields":[{"name":"itemId","type":"string","doc":"明細ID (キー)"},{"name":"orderId","type":"string"},{"name":"item","type":"string","doc":"QDC_A101 等の品目コード"},{"name":"assemblyLine","type":["null","string"],"default":null,"doc":"QDCA10 / QDCA10PRO"},{"name":"workStatus","type":"string","doc":"REQUESTED / IN_PROGRESS / FULFILLED / OUT_OF_STOCK"},{"name":"stockQuantity","type":["null","long"],"default":null,"doc":"品目の最新在庫数 (未観測は null)"},{"name":"stockStatus","type":"string","doc":"IN_STOCK / LOW / OUT / UNKNOWN"},{"name":"requestedAt","type":{"type":"long","logicalType":"timestamp-millis"}},{"name":"updatedAt","type":{"type":"long","logicalType":"timestamp-millis"}},{"name":"loyaltyMemberId","type":["null","string"],"default":null,"doc":"会員ID (メールアドレス)。会員でない注文は null"},{"name":"price","type":["null",{"type":"bytes","logicalType":"decimal","precision":10,"scale":2}],"default":null,"doc":"この明細の価格"},{"name":"orderTotal","type":["null",{"type":"bytes","logicalType":"decimal","precision":12,"scale":2}],"default":null,"doc":"注文全体の合計金額 (明細の価格の合計)"},{"name":"orderItemCount","type":["null","long"],"default":null,"doc":"注文に含まれる明細の数 (すべて FULFILLED かどうかの判定に使う)"}]}'
 );
 
 -- 組立依頼 (orders-in の明細を組立ラインごとに展開) をビューにして再利用する。
