@@ -80,7 +80,8 @@ CREATE TABLE stockout_risk (
     'key.format' = 'raw',
     'value.format' = 'avro-confluent',
     'value.avro-confluent.url' = '${APICURIO_REGISTRY_URL}/apis/ccompat/v7',
-    'value.avro-confluent.subject' = 'stockout-risk-value'
+    'value.avro-confluent.subject' = 'stockout-risk-value',
+    'value.avro-confluent.schema' = '{"type":"record","name":"StockoutRisk","namespace":"io.quarkusdroneshop.dataproducts.inventoryanalytics","fields":[{"name":"item","type":"string"},{"name":"atRisk","type":"boolean"},{"name":"lastStockoutEventAt","type":{"type":"long","logicalType":"timestamp-millis"}}]}'
 );
 
 -- =========================================================
