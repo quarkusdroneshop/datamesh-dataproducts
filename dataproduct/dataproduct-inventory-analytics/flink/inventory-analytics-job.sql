@@ -67,9 +67,9 @@ CREATE TABLE inventory_turnover (
 );
 
 CREATE TABLE stockout_risk (
-    item                STRING,
-    atRisk              BOOLEAN,
-    lastStockoutEventAt TIMESTAMP(3),
+    item                STRING NOT NULL,
+    atRisk              BOOLEAN NOT NULL,
+    lastStockoutEventAt TIMESTAMP(3) NOT NULL,
     PRIMARY KEY (item) NOT ENFORCED
 ) WITH (
     'connector' = 'upsert-kafka',
