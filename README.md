@@ -102,6 +102,13 @@ kafka-connect/  Debezium 用 Kafka Connect のイメージ
 - **認可(誰がどのデータを見られるか)は Trino 側のアクセス制御で行う。** Keycloak は「誰であるか」を確定させるだけで、行/カラムマスキングのような認可判断はできないため、Trino の File-based System Access Control(`quarkusdroneshop-ansible/openshift/dataproducts/trino-access-control-rules.json`)でスキーマ・テーブル・カラム単位の権限とマスキングルールを定義する。将来的にルールが複雑化した場合は OPA(`access-control.name=OPA`)への切り替えを想定し、`datamesh-ai-agent-platform` のガードレール(OPA + Keycloak)と方式を揃える。
 - Customer 360 の PII カラム(氏名・メール)は、`dataproducts-consumer` グループには自動マスキング、`dataproducts-customer360-full` グループ(CRM等)のみ非マスキングとなるようルール分離している。
 
+## 運用の補足 (2026-12-27〜28)
+
+- 原則の巡回は、1 日 1 回の CronJob です。
+- 検査を通った変更の自動リリースで、古い ConfigMap が残ってタイムアウトする不具合を直しました。
+- `assembly-order-work` の `workStatus` と `stockStatus` は文字列です。`inventory-analytics` の stockout-risk は、登録済みの Avro スキーマで出力します。
+- `order-tracking` と `delivery-performance` の契約の案は `metadata/contracts` にあります。
+
 ## デプロイ手順
 
 基盤 (Flink Kubernetes Operator・Trino・Lakekeeper・Debezium) は `quarkusdroneshop-ansible/script/ocpdeploy.sh dataproducts <サブコマンド>` で、サイトごとに入れる。
